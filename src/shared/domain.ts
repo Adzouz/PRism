@@ -1,6 +1,13 @@
 import { z } from 'zod'
 
-export const skillStages = ['review', 're-review', 'test-plan', 'address', 'draft-replies'] as const
+export const skillStages = [
+  'review',
+  're-review',
+  'qa',
+  'test-plan',
+  'address',
+  'draft-replies',
+] as const
 export type SkillStage = (typeof skillStages)[number]
 export const stages = [...skillStages, 'resolve-conflicts'] as const
 export const stage = z.enum(stages)
@@ -12,6 +19,7 @@ export const isSkillStage = (value: Stage): value is SkillStage =>
 export const stageLabels: Record<Stage, string> = {
   review: 'Review',
   're-review': 'Re-review',
+  qa: 'QA test',
   'test-plan': 'Test plan',
   address: 'Address comments',
   'draft-replies': 'Draft replies',
@@ -374,6 +382,23 @@ export type ChangesReport = z.infer<typeof changesReport>
 export const draftReply = z.object({ threadId: z.string(), body: z.string() })
 export type DraftReply = z.infer<typeof draftReply>
 
+export const qaResult = z.enum(['passed', 'partial', 'failed', 'not_tested'])
+export type QaResult = z.infer<typeof qaResult>
+
+export const qaResultLabels: Record<QaResult, string> = {
+  passed: 'Tested',
+  partial: 'Partially tested',
+  failed: 'Failed',
+  not_tested: 'Not tested',
+}
+
+export const qaReport = z.object({
+  result: qaResult,
+  summary: z.string(),
+  report: z.string(),
+})
+export type QaReport = z.infer<typeof qaReport>
+
 export const finding = z.object({
   id: z.number(),
   runId: z.number(),
@@ -412,6 +437,7 @@ export const run = z.object({
   worktreePath: z.string().nullable(),
   reviewedHeadOid: z.string().nullable(),
   report: reviewReport.nullable(),
+  qa: qaReport.nullable(),
   changes: changesReport.nullable(),
   replies: z.array(draftReply),
   threadIds: z.array(z.string()),
@@ -494,8 +520,8 @@ export const findingItemId = (item: string) =>
   item.startsWith('finding:') ? Number(item.slice('finding:'.length)) : null
 
 export const runStagesByTab: Record<BoardTab, Stage[]> = {
-  reviews: ['review', 're-review', 'draft-replies', 'test-plan'],
-  mine: ['review', 're-review', 'address', 'resolve-conflicts', 'draft-replies', 'test-plan'],
+  reviews: ['review', 're-review', 'qa', 'draft-replies', 'test-plan'],
+  mine: ['review', 're-review', 'qa', 'address', 'resolve-conflicts', 'draft-replies', 'test-plan'],
 }
 
 export const runStagesFor = (pr: Pick<BoardPr, 'tab' | 'conflicting'>) =>
@@ -524,6 +550,7 @@ export const boardRun = z.object({
   progress: z.string().nullable(),
   error: z.string().nullable(),
   verdict: verdict.nullable(),
+  qaResult: qaResult.nullable(),
   findings: z.number(),
   ask: ask.nullable(),
   stale: z.boolean(),
@@ -806,7 +833,7 @@ export const defaultNotificationSettings: NotificationSettings = {
 
 export type NoticeKind = 'needsYou' | 'runFinished' | 'reviewRequested' | 'ciFailed'
 
-export const gateKind = z.enum(['review', 'address', 'replies', 'conflicts'])
+export const gateKind = z.enum(['review', 'address', 'replies', 'conflicts', 'qa'])
 export type GateKind = z.infer<typeof gateKind>
 
 export const gateKindOf: Partial<Record<Stage, GateKind>> = {
@@ -815,6 +842,7 @@ export const gateKindOf: Partial<Record<Stage, GateKind>> = {
   address: 'address',
   'draft-replies': 'replies',
   'resolve-conflicts': 'conflicts',
+  qa: 'qa',
 }
 
 export const pushesCode = (kind: GateKind) => kind === 'address' || kind === 'conflicts'
@@ -828,6 +856,7 @@ export const gateCheckKey = z.enum([
   'commit',
   'push',
   'replies',
+  'comment',
 ])
 export type GateCheckKey = z.infer<typeof gateCheckKey>
 

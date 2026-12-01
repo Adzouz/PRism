@@ -44,6 +44,21 @@ describe('prompt', () => {
     expect(prompt).not.toMatch(/\n{3,}/)
   })
 
+  it('pins the head, names the scratch folder and asks for the QA report', () => {
+    const prompt = buildPrompt({
+      ...context,
+      stage: 'qa',
+      priorFindings: [],
+      delta: null,
+      scratchDir: '/data/qa/run-3',
+    })
+    expect(prompt).toContain('prism_report_qa')
+    expect(prompt).toContain('Test the code at 0123456789ab')
+    expect(prompt).toContain('scratch folder /data/qa/run-3')
+    expect(prompt).toContain('The worktree is read-only')
+    expect(prompt).not.toContain('## Scope')
+  })
+
   it('works without a skill or prior findings', () => {
     const prompt = buildPrompt({ ...context, stage: 'review', skill: null, priorFindings: [] })
     expect(prompt).toContain('prism_report_findings')

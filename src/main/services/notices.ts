@@ -5,6 +5,7 @@ import {
   boardTabs,
   defaultNotificationSettings,
   gateKindOf,
+  qaResultLabels,
   isNeedsMe,
   notificationSettings,
   runStageLabel,
@@ -74,6 +75,9 @@ function finishedBody(run: Run, pr: BoardPr) {
     const threads = run.changes?.threads.length ?? 0
     const handled = threads > 0 ? `${plural(threads, 'thread', 'threads')} handled · ` : ''
     return `${handled}Ready to commit and push`
+  }
+  if (run.stage === 'qa' && run.qa) {
+    return `${qaResultLabels[run.qa.result]} · ${clip(run.qa.summary, 160)} · Ready to post`
   }
   if (run.stage === 'draft-replies') {
     return `${plural(run.replies.length, 'draft reply', 'draft replies')} · Ready to post`

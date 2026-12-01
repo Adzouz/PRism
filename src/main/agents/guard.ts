@@ -2484,7 +2484,7 @@ function editPathReason(files: string[], worktree: string): string | null {
 export function toolBlockReason(
   toolName: string,
   input: Record<string, unknown>,
-  options: { readOnly: boolean; worktree: string; shell?: ShellContext },
+  options: { readOnly: boolean; worktree: string; scratch?: string; shell?: ShellContext },
 ): string | null {
   try {
     if (typeof input.command === 'string') {
@@ -2495,10 +2495,17 @@ export function toolBlockReason(
       if (reason) return reason
     }
     if (!editTools.has(toolName)) return null
-    if (options.readOnly) return 'This stage is read-only: report findings instead of editing files'
     const files = [input.file_path, input.notebook_path].filter(
       (file): file is string => typeof file === 'string',
     )
+    if (options.scratch && files.length > 0 && editPathReason(files, options.scratch) === null) {
+      return null
+    }
+    if (options.readOnly) {
+      return options.scratch
+        ? `This stage cannot edit the pull request worktree. Write scratch files in ${options.scratch}`
+        : 'This stage is read-only: report findings instead of editing files'
+    }
     return editPathReason(files, options.worktree)
   } catch {
     return 'PRism could not check this tool call.'

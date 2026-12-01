@@ -37,6 +37,7 @@ function tools() {
     },
     reportPriorStatus: () => 'ok',
     reportChanges: () => 'ok',
+    reportQa: () => 'ok',
     draftReplies: () => 'ok',
     askUser: ({ question }) => {
       state.asked.push(question)
@@ -87,6 +88,7 @@ describe.skipIf(!live)('claude adapter (live)', () => {
       model: 'claude-haiku-5-5',
       stage: 'review',
       readOnly: true,
+      scratchDir: null,
       systemAppend: '',
       extraDirs: [],
       env,

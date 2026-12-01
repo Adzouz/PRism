@@ -1,4 +1,6 @@
-import { resolve } from 'node:path'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import type { RunStatus } from '@shared/domain'
@@ -6,6 +8,8 @@ import { openDb } from '../db/client'
 import { prs, repos, runs } from '../db/schema'
 import { cleanupDoneWorktrees, createWorktreeCleanup, type CleanupReport } from './cleanup'
 import type { Ctx } from './context'
+import { exists } from './git'
+import { qaScratchDir } from './runs'
 import type { WorktreeRemoval } from './worktrees'
 
 const migrations = resolve(__dirname, '../../../drizzle')
@@ -56,12 +60,12 @@ function setup() {
       })
       .returning()
       .get().id
-  const addRun = (prId: number, status: RunStatus, worktreePath: string | null) =>
+  const addRun = (prId: number, status: RunStatus, worktreePath: string | null, stage = 'review') =>
     ctx.db
       .insert(runs)
       .values({
         prId,
-        stage: 'review',
+        stage,
         agent: 'claude',
         model: 'claude-opus-5-5',
         status,
@@ -133,6 +137,24 @@ describe('cleanupDoneWorktrees', () => {
 
     expect(remove.mock.calls.map(([, pr]) => pr.number)).toEqual([6, 7])
     expect(report.kept).toEqual([{ path: `${root}/pr-6`, reason: 'git worktree remove failed' }])
+  })
+})
+
+describe('QA scratch folders', () => {
+  it('removes the scratch folders of QA runs once their pull request is closed', async () => {
+    const { ctx, addPr, addRun } = setup()
+    ctx.userData = await mkdtemp(join(tmpdir(), 'prism-cleanup-'))
+    const open = addRun(addPr(1, 'OPEN'), 'done', null, 'qa')
+    const merged = addRun(addPr(2, 'MERGED'), 'done', null, 'qa')
+    for (const runId of [open, merged]) {
+      await mkdir(qaScratchDir(ctx.userData, runId), { recursive: true })
+      await writeFile(join(qaScratchDir(ctx.userData, runId), 'log.txt'), 'ok')
+    }
+
+    await cleanupDoneWorktrees(ctx, async () => ({ status: 'missing' }))
+
+    expect(await exists(qaScratchDir(ctx.userData, open))).toBe(true)
+    expect(await exists(qaScratchDir(ctx.userData, merged))).toBe(false)
   })
 })
 

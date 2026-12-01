@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { eq } from 'drizzle-orm'
@@ -30,6 +30,7 @@ import {
   listEvents,
   listFindings,
   pendingAsk,
+  qaScratchDir,
   runStage,
   type BoardRunInfo,
 } from './runs'
@@ -82,7 +83,7 @@ async function setup(count = 1) {
     })
     .returning()
     .get()
-  for (const stage of ['review', 'test-plan', 'address', 'draft-replies']) {
+  for (const stage of ['review', 'qa', 'test-plan', 'address', 'draft-replies']) {
     ctx.db
       .insert(stageBindings)
       .values({ scope: 'global', stage, skillId: skill.id, validatedAt: 1 })
@@ -401,6 +402,87 @@ describe('agent runner', () => {
     expect(getRun(ctx, run.id).report?.verdict).toBe('comment')
     expect(listFindings(ctx, run.id)).toHaveLength(1)
     expect(getRun(ctx, run.id).gate).toEqual({ postedAt: 1, skippedAt: null, mode: null })
+  })
+
+  it('records a QA report, gives the agent a scratch folder and leaves the card in place', async () => {
+    const { ctx, ids } = await setup()
+    const { runner, adapter } = makeRunner(ctx, async (input) => {
+      input.tools.reportQa({
+        result: 'partial',
+        summary: 'Tests pass; the app was not started.',
+        report: '## QA test: Partially tested\n\nTests pass.\n\n_Drafted by AI with Claude._',
+      })
+      return ok('s1')
+    })
+    const run = runner.start({ prId: ids[0]!, stage: 'qa' })
+    await until(() => getRun(ctx, run.id).status === 'done')
+    const input = vi.mocked(adapter.run).mock.calls[0]![0]
+    const scratch = qaScratchDir(ctx.userData, run.id)
+    expect(input.readOnly).toBe(true)
+    expect(input.scratchDir).toBe(scratch)
+    expect(input.extraDirs).toContain(scratch)
+    expect(input.prompt).toContain('prism_report_qa')
+    expect(input.prompt).toContain(`scratch folder ${scratch}`)
+    expect((await stat(scratch)).isDirectory()).toBe(true)
+    expect(getRun(ctx, run.id).qa).toEqual({
+      result: 'partial',
+      summary: 'Tests pass; the app was not started.',
+      report: '## QA test: Partially tested\n\nTests pass.',
+    })
+    const card = listPrs(ctx)[0]!
+    expect(card.stage).toBe('to-review')
+    expect(card.run).toMatchObject({ id: run.id, stage: 'qa', qaResult: 'partial' })
+  })
+
+  it('refuses a new QA report once the report is posted', async () => {
+    const { ctx, ids } = await setup()
+    const answers: string[] = []
+    const report = { result: 'passed' as const, summary: 'All good.', report: 'Tested.' }
+    const { runner } = makeRunner(ctx, async (input) => {
+      if (!input.resume) {
+        input.tools.reportQa(report)
+        return ok('s1')
+      }
+      try {
+        input.tools.reportQa({ ...report, result: 'failed' })
+      } catch (error) {
+        answers.push((error as Error).message)
+      }
+      return ok('s1', 2)
+    })
+    const run = runner.start({ prId: ids[0]!, stage: 'qa' })
+    await until(() => getRun(ctx, run.id).status === 'done')
+    ctx.db.insert(postGates).values({ runId: run.id, kind: 'qa', postedAt: 1 }).run()
+    runner.followUp({ runId: run.id, message: 'Did you run the e2e tests?' })
+    await until(() => getRun(ctx, run.id).status === 'done' && answers.length === 1)
+    expect(answers[0]).toContain('already posted')
+    expect(getRun(ctx, run.id).qa?.result).toBe('passed')
+  })
+
+  it('refuses a QA report from a run of another stage', async () => {
+    const { ctx, ids } = await setup()
+    const answers: string[] = []
+    const { runner } = makeRunner(ctx, async (input) => {
+      try {
+        input.tools.reportQa({ result: 'passed', summary: 'Fine.', report: 'Tested.' })
+      } catch (error) {
+        answers.push((error as Error).message)
+      }
+      await input.tools.reportFindings({ verdict: 'approve', summary: 'Fine.', dimensions: [] }, [])
+      return ok('s1')
+    })
+    const run = runner.start({ prId: ids[0]!, stage: 'review' })
+    await until(() => getRun(ctx, run.id).status === 'done')
+    expect(answers[0]).toContain('only for QA test runs')
+    expect(getRun(ctx, run.id).qa).toBeNull()
+  })
+
+  it('nudges a QA run that ends without its report', async () => {
+    const { ctx, ids } = await setup()
+    const { runner, adapter } = makeRunner(ctx, async () => ok('s'))
+    const run = runner.start({ prId: ids[0]!, stage: 'qa' })
+    await until(() => getRun(ctx, run.id).status === 'failed')
+    expect(vi.mocked(adapter.run).mock.calls[1]![0].prompt).toContain('prism_report_qa')
   })
 
   it('nudges once for a missing report, then fails', async () => {
@@ -1416,6 +1498,7 @@ describe('run stage overlay', () => {
       progress: null,
       error: null,
       verdict: null,
+      qaResult: null,
       findings: 0,
       ask: null,
       endedAt,

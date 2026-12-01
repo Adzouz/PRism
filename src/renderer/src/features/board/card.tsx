@@ -6,6 +6,7 @@ import {
   Bot,
   Eye,
   EyeOff,
+  FlaskConical,
   GitCommitHorizontal,
   GitMerge,
   GitPullRequestDraft,
@@ -42,7 +43,7 @@ import {
 import { Tooltip } from '@/components/ui/tooltip'
 import { errorMessage, runStageFor } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { AnswerForm, isLive, statusLabel, verdictLabel } from '../runs/parts'
+import { AnswerForm, isLive, qaLabel, statusLabel, verdictLabel } from '../runs/parts'
 import { age, columnOf, hasLiveRun, isOpenDraft, prSize, readyToPost, type Density } from './model'
 
 export type CardActions = {
@@ -60,6 +61,9 @@ const findingCount = (count: number) => `${count} finding${count === 1 ? '' : 's
 
 const shownVerdict = (pr: BoardPr) => (pr.run && readyToPost(pr) ? pr.run.verdict : null)
 
+const shownQa = (pr: BoardPr) =>
+  pr.run?.stage === 'qa' && pr.run.status === 'done' && !pr.run.gateClosed ? pr.run.qaResult : null
+
 function runSummary(pr: BoardPr) {
   const run = pr.run
   if (!run) return null
@@ -74,6 +78,8 @@ function runSummary(pr: BoardPr) {
       .join(', ')
   }
   if (readyToPost(pr)) return `${stageLabels[run.stage]} done, ready to post`
+  const qa = shownQa(pr)
+  if (qa) return `QA ${qaLabel[qa].toLowerCase()}, ready to post`
   if (run.status === 'done' || run.status === 'cancelled') return null
   return `${stageLabels[run.stage]} run ${statusLabel[run.status].toLowerCase()}`
 }
@@ -133,6 +139,25 @@ function RunStrip({ pr, interactive }: { pr: BoardPr; interactive: boolean }) {
       <p className="flex items-center gap-1.5 text-xs font-medium text-primary">
         <Send className="size-3 shrink-0" />
         <span className="truncate">{stageLabels[run.stage]} done · ready to post</span>
+      </p>
+    )
+  }
+  const qa = shownQa(pr)
+  if (qa) {
+    return (
+      <p className="flex items-center gap-1.5 text-xs">
+        <FlaskConical className="size-3 shrink-0 text-muted-foreground" />
+        <span
+          className={cn(
+            'font-medium',
+            qa === 'passed' && 'text-success',
+            qa === 'partial' && 'text-warning',
+            (qa === 'failed' || qa === 'not_tested') && 'text-destructive',
+          )}
+        >
+          QA {qaLabel[qa].toLowerCase()}
+        </span>
+        <span className="truncate text-muted-foreground">· ready to post</span>
       </p>
     )
   }

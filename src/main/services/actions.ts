@@ -118,6 +118,12 @@ const updateReviewMutation = `
   }
 `
 
+const commentMutation = `
+  mutation AddComment($input: AddCommentInput!) {
+    addComment(input: $input) { commentEdge { node { id url } } }
+  }
+`
+
 const replyMutation = `
   mutation Reply($input: AddPullRequestReviewThreadReplyInput!) {
     addPullRequestReviewThreadReply(input: $input) { comment { id url } }
@@ -321,6 +327,19 @@ function worktreeChecks(worktree: GateWorktree | null, kind: GateKind): GateChec
 }
 
 export function gateChecks(input: CheckInput): GateCheck[] {
+  if (input.kind === 'qa') {
+    const written = input.body.trim() !== ''
+    return [
+      {
+        key: 'comment',
+        label: 'Report written',
+        ok: written,
+        detail: written
+          ? 'Posts as a comment on the pull request'
+          : 'Write the report to post, or skip posting',
+      },
+    ]
+  }
   if (input.kind === 'review') {
     const empty = input.included === 0 && !input.body.trim()
     const nothing = empty && !(input.mode === 'submit' && input.event === 'approve')
@@ -534,7 +553,7 @@ export function createActions(deps: ActionDeps) {
     const chosen = gate.event ?? run.report?.verdict ?? 'comment'
     const event = allowedEvents.includes(chosen) ? chosen : 'comment'
     const mode = gate.mode ?? repo.postMode ?? getPostMode(ctx)
-    const body = gate.body ?? run.report?.summary ?? ''
+    const body = gate.body ?? (kind === 'qa' ? run.qa?.report : run.report?.summary) ?? ''
     const findings = kind === 'review' ? listFindings(ctx, runId) : []
     const included = findings.filter((finding) => finding.included)
     let outsideDiff = 0
@@ -563,7 +582,12 @@ export function createActions(deps: ActionDeps) {
         )
       }
     }
-    const replies = kind === 'review' ? [] : repliesOf(loaded)
+    if (kind === 'qa' && node && loaded.row.reviewedHeadOid !== node.headRefOid) {
+      warnings.push(
+        `Tested at ${short(loaded.row.reviewedHeadOid)}, but the pull request is now at ${short(node.headRefOid)}: the report does not cover the new commits.`,
+      )
+    }
+    const replies = kind === 'review' || kind === 'qa' ? [] : repliesOf(loaded)
     let worktree: GateWorktree | null = null
     if (pushesCode(kind) && !closed) {
       try {
@@ -596,7 +620,7 @@ export function createActions(deps: ActionDeps) {
     const live = activeRunFor(ctx, run.prId) !== null || run.status !== 'done'
     const direction = reviewDirection(mode, event, run.report?.verdict)
     const nextStage: BoardStage | null =
-      kind === 'conflicts'
+      kind === 'conflicts' || kind === 'qa'
         ? null
         : kind !== 'review'
           ? tabOf(pr.myRole) === 'mine'
@@ -884,6 +908,15 @@ export function createActions(deps: ActionDeps) {
     setGate(run.id, { ghReviewId: review.id, ghReviewUrl: review.url, postedBody })
   }
 
+  async function postQa(loaded: Loaded, gate: PostGate) {
+    const body = withAiTag(gate.body)
+    const result = await mutate<{
+      addComment: { commentEdge: { node: { id: string; url: string } } }
+    }>(commentMutation, { input: { subjectId: loaded.pr.nodeId, body } })
+    const comment = result.addComment.commentEdge.node
+    setGate(loaded.run.id, { ghReviewId: comment.id, ghReviewUrl: comment.url, postedBody: body })
+  }
+
   async function postReplies(loaded: Loaded) {
     const replies = repliesOf(loaded)
     for (const reply of replies) {
@@ -913,6 +946,7 @@ export function createActions(deps: ActionDeps) {
         )
       }
       if (loaded.kind === 'review') await postReview(loaded, gate)
+      else if (loaded.kind === 'qa') await postQa(loaded, gate)
       else await postReplies(loaded)
       setGate(runId, {
         postedAt: Date.now(),
@@ -920,7 +954,7 @@ export function createActions(deps: ActionDeps) {
         event: gate.event,
         postedHeadOid: await currentHead(loaded),
       })
-      clearManualStage(ctx, loaded.run.prId)
+      if (loaded.kind !== 'qa') clearManualStage(ctx, loaded.run.prId)
       emit.prsChanged()
       if (loaded.kind === 'review') {
         emit.posted?.(runId, {
@@ -945,7 +979,7 @@ export function createActions(deps: ActionDeps) {
           event: current.event,
           postedHeadOid: await currentHead(loaded),
         })
-        clearManualStage(ctx, loaded.run.prId)
+        if (loaded.kind !== 'qa') clearManualStage(ctx, loaded.run.prId)
       } else {
         setGate(runId, { skippedAt: null })
       }

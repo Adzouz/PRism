@@ -1,0 +1,1 @@
+ALTER TABLE `runs` ADD `qa_json` text;

@@ -107,6 +107,7 @@ Project settings, hooks and MCP config always come from the user's clone, never 
 | --- | --- |
 | Review | Full review of a PR → findings + verdict |
 | Re-review | Incremental review since the last reviewed commit (§7) |
+| QA test | Run the PR's tests, checks and the claimed behaviour on its head → result + proof, posted as a PR comment after the user confirms |
 | Test plan | Write "How to test" when the PR has none |
 | Address comments | Fix named review threads in the worktree, draft replies |
 | Draft replies | Write replies for threads (also runs standalone) |

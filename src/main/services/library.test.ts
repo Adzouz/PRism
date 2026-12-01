@@ -18,6 +18,7 @@ import {
   proposeBindings,
   readSkillContent,
   refreshBuiltinSkills,
+  bindNewStages,
   setBinding,
   stopWatching,
   validateBinding,
@@ -169,10 +170,44 @@ describe('built-in source', () => {
     expect(Object.fromEntries(proposals.map((p) => [p.stage, p.skillName]))).toEqual({
       review: 'pr-review',
       're-review': 'pr-re-review',
+      qa: 'pr-qa',
       'test-plan': 'pr-test-plan',
       address: 'address-comments',
       'draft-replies': 'draft-replies',
     })
+  })
+
+  it('binds the built-in starter to a stage nobody bound yet, once', async () => {
+    const ctx = await makeCtx()
+    const repo = ctx.db
+      .insert(repos)
+      .values({ owner: 'acme', name: 'app', addedAt: 0 })
+      .returning()
+      .get()
+    const builtinSource = await ensureBuiltinSource(ctx)
+    const proposals = await proposeBindings(ctx, null)
+    for (const proposal of proposals.filter((item) => item.stage !== 'qa')) {
+      const skill = await importSkill(ctx, {
+        sourceId: builtinSource.id,
+        relDir: proposal.relDir!,
+        mode: 'copy',
+      })
+      setBinding(ctx, {
+        repoId: repo.id,
+        stage: proposal.stage,
+        skillId: skill.id,
+        validated: true,
+      })
+    }
+    expect(effectiveBindings(ctx, repo.id).find((item) => item.stage === 'qa')?.skill).toBeNull()
+
+    expect(await bindNewStages(ctx)).toEqual(['qa'])
+    expect(effectiveBindings(ctx, repo.id).find((item) => item.stage === 'qa')).toMatchObject({
+      skill: { name: 'pr-qa' },
+      inherited: true,
+      validated: true,
+    })
+    expect(await bindNewStages(ctx)).toEqual([])
   })
 
   it('refreshes untouched copies when the bundled starter changes', async () => {

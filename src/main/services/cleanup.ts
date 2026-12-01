@@ -1,9 +1,10 @@
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import { prs, runs } from '../db/schema'
 import type { Ctx } from './context'
 import { listRepos } from './repos'
-import { activeRunFor } from './runs'
+import { activeRunFor, qaScratchDir } from './runs'
 import { removePrWorktree } from './worktrees'
 
 export type CleanupReport = {
@@ -29,6 +30,13 @@ export async function cleanupDoneWorktrees(
       .all()
     for (const pr of done) {
       if (activeRunFor(ctx, pr.id)) continue
+      for (const run of ctx.db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(eq(runs.prId, pr.id), eq(runs.stage, 'qa')))
+        .all()) {
+        await rm(qaScratchDir(ctx.userData, run.id), { recursive: true, force: true })
+      }
       const folder = join(root, `pr-${pr.number}`)
       try {
         const result = await remove({ clone, root }, pr)

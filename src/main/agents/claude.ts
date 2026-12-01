@@ -11,6 +11,7 @@ import {
   dimensionScan,
   draftReply,
   findingStatus,
+  qaResult,
   reportedFinding,
   verdict,
 } from '@shared/domain'
@@ -67,6 +68,23 @@ export function prismServer(sdk: Sdk, tools: PrismTools) {
         'Address runs: report what you did per review thread, the files you touched and the checks you ran.',
         changesReport.shape,
         async (input) => guarded(() => tools.reportChanges(changesReport.parse(input))),
+      ),
+      sdk.tool(
+        'prism_report_qa',
+        'QA test runs: report the result of testing the pull request. Call once at the end; a second call replaces the first.',
+        {
+          result: qaResult.describe(
+            'passed: the claim was observed working and every check that ran passed; partial: everything that ran passed but something was not run; failed: a check observed wrong behaviour; not_tested: nothing meaningful could run',
+          ),
+          summary: z.string().min(1).describe('One line for the user: the result and what ran'),
+          report: z
+            .string()
+            .min(1)
+            .describe(
+              'The full report in Markdown, posted as a comment on the pull request after the user confirms: the tested head, what ran, and the output line that proves each result',
+            ),
+        },
+        async (input) => guarded(() => tools.reportQa(input)),
       ),
       sdk.tool(
         'prism_draft_replies',
@@ -171,6 +189,7 @@ export const claudeAdapter: AgentAdapter = {
       const reason = toolBlockReason(name, toolInput, {
         readOnly: input.readOnly,
         worktree: input.cwd,
+        scratch: input.scratchDir ?? undefined,
         shell: input.shell ?? undefined,
       })
       if (key !== null) {
@@ -214,7 +233,10 @@ export const claudeAdapter: AgentAdapter = {
       projectConfigRoot: input.projectRoot ?? undefined,
       mcpServers: { prism: prismServer(sdk, input.tools) },
       strictMcpConfig: true,
-      disallowedTools: ['AskUserQuestion', ...(input.readOnly ? editTools : [])],
+      disallowedTools: [
+        'AskUserQuestion',
+        ...(input.readOnly && !input.scratchDir ? editTools : []),
+      ],
       permissionMode: 'default',
       canUseTool,
       hooks: { PreToolUse: [{ hooks: [preToolUse] }] },

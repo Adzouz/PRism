@@ -67,6 +67,10 @@ const dropCopy: Record<Stage, { title: string; body: string }> = {
     title: 'Start an address comments run?',
     body: 'Your default agent edits files in a worktree for this pull request to address its unresolved review threads, with the skill bound to Address comments, then reports what it changed. It never commits, pushes or posts.',
   },
+  qa: {
+    title: 'Start a QA test run?',
+    body: "Your default agent installs, builds and tests this pull request in a worktree with the skill bound to QA test, which runs the pull request's code on your machine, then reports what it observed. It never commits, pushes or posts: you post the report from the Actions tab.",
+  },
   'test-plan': {
     title: 'Start a test plan run?',
     body: 'Your default agent reads this pull request in a worktree with the skill bound to Test plan, then writes how to test it. It never commits, pushes or posts.',
