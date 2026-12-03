@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import { prs, runs } from '../db/schema'
@@ -18,6 +18,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export async function cleanupDoneWorktrees(
   ctx: Ctx,
   remove = removePrWorktree,
+  removeDir = (path: string) => rm(path, { recursive: true, force: true }),
 ): Promise<CleanupReport> {
   const report: CleanupReport = { removed: [], kept: [], runIds: [] }
   for (const repo of listRepos(ctx)) {
@@ -30,13 +31,6 @@ export async function cleanupDoneWorktrees(
       .all()
     for (const pr of done) {
       if (activeRunFor(ctx, pr.id)) continue
-      for (const run of ctx.db
-        .select({ id: runs.id })
-        .from(runs)
-        .where(and(eq(runs.prId, pr.id), eq(runs.stage, 'qa')))
-        .all()) {
-        await rm(qaScratchDir(ctx.userData, run.id), { recursive: true, force: true })
-      }
       const folder = join(root, `pr-${pr.number}`)
       try {
         const result = await remove({ clone, root }, pr)
@@ -60,7 +54,37 @@ export async function cleanupDoneWorktrees(
       }
     }
   }
+  report.kept.push(...(await cleanupQaScratch(ctx, removeDir)))
   return report
+}
+
+async function cleanupQaScratch(ctx: Ctx, removeDir: (path: string) => Promise<void>) {
+  const kept: CleanupReport['kept'] = []
+  if (!ctx.userData) return kept
+  let entries: string[]
+  try {
+    entries = await readdir(join(ctx.userData, 'qa'))
+  } catch {
+    return kept
+  }
+  for (const entry of entries) {
+    const runId = Number(/^run-(\d+)$/.exec(entry)?.[1] ?? Number.NaN)
+    if (!Number.isSafeInteger(runId)) continue
+    const run = ctx.db
+      .select({ prId: runs.prId, state: prs.state })
+      .from(runs)
+      .innerJoin(prs, eq(prs.id, runs.prId))
+      .where(eq(runs.id, runId))
+      .get()
+    if (run && (run.state === 'OPEN' || activeRunFor(ctx, run.prId))) continue
+    const path = qaScratchDir(ctx.userData, runId)
+    try {
+      await removeDir(path)
+    } catch (error) {
+      kept.push({ path, reason: `could not delete the QA scratch folder: ${message(error)}` })
+    }
+  }
+  return kept
 }
 
 export function createWorktreeCleanup(
@@ -85,7 +109,7 @@ export function createWorktreeCleanup(
     for (const { path, reason } of report.kept) {
       if (reported.get(path) === reason) continue
       reported.set(path, reason)
-      console.info(`Kept the worktree ${path}: ${reason}`)
+      console.info(`Kept ${path}: ${reason}`)
     }
   }
 
