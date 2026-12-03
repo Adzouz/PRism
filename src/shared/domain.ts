@@ -268,7 +268,9 @@ const loopColumns = (author: boolean): BoardColumn[] => [
     ? { stage: 'waiting-review', label: 'Waiting review' }
     : { stage: 'to-review', label: 'To review', needsMe: true },
   { stage: 'reviewing', label: 'Reviewing', agent: true },
-  { stage: 'changes-requested', label: 'Changes requested', needsMe: author },
+  author
+    ? { stage: 'changes-requested', label: 'Changes requested', needsMe: true }
+    : { stage: 'changes-requested', label: 'Waiting on author' },
   ...(author ? [{ stage: 'addressing', label: 'Addressing', agent: true } as const] : []),
   { stage: 're-review', label: 'To re-review', needsMe: true },
   { stage: 'to-approve', label: 'To approve', needsMe: true },

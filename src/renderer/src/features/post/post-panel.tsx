@@ -17,7 +17,6 @@ import {
   Upload,
 } from 'lucide-react'
 import {
-  boardColumns,
   findingComment,
   postModeLabels,
   pushesCode,
@@ -51,7 +50,7 @@ import {
   useUpdateGate,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { age, useBoardStore, useNow } from '../board/model'
+import { age, stageLabel, useBoardStore, useNow } from '../board/model'
 import { NextStepButton } from '../board/next-step'
 import { Loading, Markdown, qaLabel, qaTone, verdictLabel } from '../runs/parts'
 import { gateRuns, outcomeOf } from './steps'
@@ -739,7 +738,7 @@ function Gate({ run, pr }: { run: Run; pr: BoardPr }) {
                   {postLabel(gate)}
                   {gate.nextStage && (
                     <span className="font-normal opacity-80">
-                      → {boardColumns.mine.find((column) => column.stage === gate.nextStage)?.label}
+                      → {stageLabel(pr.tab, gate.nextStage)}
                     </span>
                   )}
                 </Button>
