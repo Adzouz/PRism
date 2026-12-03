@@ -828,18 +828,50 @@ export function latestLoops(ctx: Ctx, onlyPrId?: number) {
     const current = latest.get(row.prId)
     if (!current || closedAt(row) > closedAt(current)) latest.set(row.prId, row)
   }
+  const merges = baseMergePushes(ctx, onlyPrId)
   const result = new Map<number, LoopFacts>()
   for (const [prId, row] of latest) {
     const verdict = parse(reviewReport, row.reportJson, null as ReviewReport | null)?.verdict
     const direction = reviewDirection(row.mode, row.event, verdict)
+    const since = closedAt(row)
+    const carry = (oid: string | null) => {
+      let head = oid
+      for (const merge of merges) {
+        if (merge.prId === prId && merge.postedAt > since && head && merge.from === head) {
+          head = merge.to
+        }
+      }
+      return head
+    }
     result.set(prId, {
       kind: row.kind === 'review' ? 'review' : 'handback',
       goes: direction.goes,
       approvedOnGithub: direction.approvedOnGithub && row.postedAt !== null,
-      reviewedHeadOid: row.reviewedHeadOid,
-      postedHeadOid: row.postedHeadOid,
-      closedAt: closedAt(row),
+      reviewedHeadOid: carry(row.reviewedHeadOid),
+      postedHeadOid: carry(row.postedHeadOid),
+      closedAt: since,
     })
   }
   return result
+}
+
+function baseMergePushes(ctx: Ctx, onlyPrId?: number) {
+  const pushed = and(eq(postGates.kind, 'conflicts'), isNotNull(postGates.postedAt))
+  return ctx.db
+    .select({
+      prId: runs.prId,
+      from: runs.reviewedHeadOid,
+      to: postGates.postedHeadOid,
+      postedAt: postGates.postedAt,
+    })
+    .from(postGates)
+    .innerJoin(runs, eq(runs.id, postGates.runId))
+    .where(onlyPrId === undefined ? pushed : and(pushed, eq(runs.prId, onlyPrId)))
+    .orderBy(postGates.postedAt)
+    .all()
+    .flatMap((row) =>
+      row.from && row.to && row.postedAt !== null
+        ? [{ prId: row.prId, from: row.from, to: row.to, postedAt: row.postedAt }]
+        : [],
+    )
 }

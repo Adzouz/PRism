@@ -83,7 +83,7 @@ Dark uses the given palette. Light is derived from it, and the app follows macOS
 | `prism_report_findings` | Verdict, review status, summary, findings[] `{path, line, side, severity: blocking\|nit\|refactor, nitDecision: address\|followup\|skip, title, body, suggestion?, priorFindingId?}`, dimension scan |
 | `prism_report_prior_status` | Re-review: status of each earlier finding: `resolved \| still_open \| disputed \| obsolete` |
 | `prism_report_changes` | Address flow: per thread `fix \| push_back \| defer`, files touched, test/lint results |
-| `prism_draft_replies` | Draft reply per thread id (posted only through the post gate) |
+| `prism_draft_replies` | Draft reply per thread id (address and draft-replies runs only; posted only through the post gate) |
 | `prism_ask_user` | Pauses the run. The card goes to **Needs you** with an inline form, and the answer resumes the same session |
 | `prism_progress` | Live step label |
 
@@ -93,7 +93,7 @@ Dark uses the given palette. Light is derived from it, and the app follows macOS
 2. **All agents:** a `gh` shim first on the agent's `PATH`, read subcommands only.
 3. **All agents:** a `pre-push` hook in every PRism worktree that refuses unless `PRISM_PUSH_NONCE` is set (only ActionService sets it), plus a push block in the agent env (`pushInsteadOf`) that `--no-verify` cannot skip.
 4. **Codex:** `--sandbox workspace-write` (no network) for read-only stages.
-5. **PRism contract:** a prompt appended to every run. It overrides any skill step that would post, commit or push, and turns it into `prism_draft_replies` / `prism_ask_user`.
+5. **PRism contract:** a prompt appended to every run. It overrides any skill step that would post, commit or push, and turns it into `prism_draft_replies` (address and draft-replies runs, the only ones whose gate posts replies; other runs suggest one of them) / `prism_ask_user`.
 
 Project settings, hooks and MCP config always come from the user's clone, never from the pull request checkout. These layers stop accidents and naive prompt injection; an OS-level sandbox for Claude runs is a follow-up.
 
@@ -192,7 +192,7 @@ Action columns run something when a card is dropped on them; state columns show 
 | Reviewing | **action**: review / re-review | Review run active, or finished with its post gate open |
 | Changes requested (My PRs) / Waiting on author (Reviews) | state | Last posted review is NO GO or GO WITH NITS; on Reviews also my review with no new commits since |
 | Addressing | **action**: address (My PRs only) | Address run active, or finished with its post gate open |
-| To re-review | state | New commits pushed after a NO GO / GO WITH NITS was posted (after a GO: any commit the review did not cover); drop on Reviewing to re-review |
+| To re-review | state | New commits pushed after a NO GO / GO WITH NITS was posted (after a GO: any commit the review did not cover; a base merge pushed by Resolve conflicts does not count); drop on Reviewing to re-review |
 | To approve | state | Last posted review is GO |
 | Approved | **action**: approve | Approved on GitHub, or approved from PRism at the current head. Own PR: GitHub refuses Approve, so PRism posts a Comment saying GO |
 | Done | state | Merged / closed |
