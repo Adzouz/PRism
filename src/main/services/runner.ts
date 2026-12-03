@@ -112,6 +112,8 @@ type CheckoutNode = {
   headRepository: { owner: { login: string }; url: string; sshUrl: string } | null
 }
 
+const replyStages: ReadonlySet<string> = new Set<Stage>(['address', 'draft-replies'])
+
 const reportedBy: Record<Stage, (run: Run) => boolean> = {
   review: (run) => run.report !== null,
   're-review': (run) => run.report !== null,
@@ -346,6 +348,11 @@ export function createRunner(deps: RunnerDeps) {
           : `Recorded changes for ${changes.threads.length} thread(s).`
       },
       draftReplies: (replies) => {
+        if (!replyStages.has(getRunRow(ctx, runId).stage)) {
+          throw new Error(
+            'Nothing was recorded: only Address and Draft replies runs can post replies, so drafts from this run would never reach GitHub. Do not draft them here. Tell the user to start an Address run on this pull request (code fixes and replies) or a Draft replies run (replies only).',
+          )
+        }
         emit.run(saveReplies(ctx, runId, replies))
         return `Saved ${replies.length} draft repl${replies.length === 1 ? 'y' : 'ies'}. The user decides what to post.`
       },

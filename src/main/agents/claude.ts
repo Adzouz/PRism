@@ -88,7 +88,7 @@ export function prismServer(sdk: Sdk, tools: PrismTools) {
       ),
       sdk.tool(
         'prism_draft_replies',
-        'Draft a reply per review thread. PRism shows them to the user, who decides what to post.',
+        'Address and draft-replies runs: draft a reply per review thread. PRism shows them to the user, who decides what to post.',
         { replies: z.array(draftReply) },
         async ({ replies }) => guarded(() => tools.draftReplies(replies)),
       ),

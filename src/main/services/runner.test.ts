@@ -477,6 +477,24 @@ describe('agent runner', () => {
     expect(getRun(ctx, run.id).qa).toBeNull()
   })
 
+  it('refuses draft replies from a run that cannot post them', async () => {
+    const { ctx, ids } = await setup()
+    const answers: string[] = []
+    const { runner } = makeRunner(ctx, async (input) => {
+      try {
+        input.tools.draftReplies([{ threadId: 'T1', body: 'Fixing it in this PR.' }])
+      } catch (error) {
+        answers.push((error as Error).message)
+      }
+      await input.tools.reportFindings({ verdict: 'approve', summary: 'Fine.', dimensions: [] }, [])
+      return ok('s1')
+    })
+    const run = runner.start({ prId: ids[0]!, stage: 'review' })
+    await until(() => getRun(ctx, run.id).status === 'done')
+    expect(answers[0]).toContain('only Address and Draft replies runs')
+    expect(getRun(ctx, run.id).replies).toEqual([])
+  })
+
   it('nudges a QA run that ends without its report', async () => {
     const { ctx, ids } = await setup()
     const { runner, adapter } = makeRunner(ctx, async () => ok('s'))
@@ -1444,6 +1462,81 @@ describe('review loop', () => {
     const loops = latestLoops(ctx)
     expect(loops.get(ids[0]!)?.kind).toBe('handback')
     expect(loops.get(ids[1]!)?.kind).toBe('review')
+  })
+
+  it('keeps the review stage across base merges PRism pushed', async () => {
+    const { ctx, ids } = await setup(2)
+    const insert = (prId: number, stage: Stage, kind: 'review' | 'conflicts', at: number) => {
+      const run = ctx.db
+        .insert(runTable)
+        .values({
+          prId,
+          stage,
+          agent: 'claude',
+          model: 'm',
+          status: 'done',
+          createdAt: at,
+          reviewedHeadOid: 'h1',
+        })
+        .returning()
+        .get()
+      ctx.db
+        .insert(postGates)
+        .values({
+          runId: run.id,
+          kind,
+          mode: 'submit',
+          event: 'comment',
+          postedAt: at,
+          postedHeadOid: kind === 'review' ? 'h1' : 'h2',
+        })
+        .run()
+    }
+    ctx.db.update(prs).set({ myRole: 'author', headOid: 'h2', unresolvedThreads: 2 }).run()
+    for (const id of ids) insert(id, 'review', 'review', 10)
+    insert(ids[0]!, 'resolve-conflicts', 'conflicts', 20)
+    const loops = latestLoops(ctx)
+    expect(loops.get(ids[0]!)).toMatchObject({ reviewedHeadOid: 'h2', postedHeadOid: 'h2' })
+    expect(loops.get(ids[1]!)).toMatchObject({ reviewedHeadOid: 'h1', postedHeadOid: 'h1' })
+    const stages = new Map(listPrs(ctx).map((pr) => [pr.id, pr.stage]))
+    expect(stages.get(ids[0]!)).toBe('changes-requested')
+    expect(stages.get(ids[1]!)).toBe('re-review')
+  })
+
+  it('carries the review head only through base merges pushed after it from that head', async () => {
+    const { ctx, ids } = await setup()
+    const add = (
+      stage: Stage,
+      kind: 'review' | 'conflicts',
+      at: number,
+      from: string,
+      to: string,
+    ) => {
+      const run = ctx.db
+        .insert(runTable)
+        .values({
+          prId: ids[0]!,
+          stage,
+          agent: 'claude',
+          model: 'm',
+          status: 'done',
+          createdAt: at,
+          reviewedHeadOid: from,
+        })
+        .returning()
+        .get()
+      ctx.db
+        .insert(postGates)
+        .values({ runId: run.id, kind, postedAt: at, postedHeadOid: to })
+        .run()
+    }
+    add('review', 'review', 10, 'h1', 'h1')
+    add('resolve-conflicts', 'conflicts', 5, 'h1', 'h2')
+    add('resolve-conflicts', 'conflicts', 20, 'h0', 'h3')
+    expect(latestLoops(ctx).get(ids[0]!)).toMatchObject({ postedHeadOid: 'h1' })
+    add('resolve-conflicts', 'conflicts', 30, 'h1', 'h4')
+    add('resolve-conflicts', 'conflicts', 40, 'h4', 'h5')
+    expect(latestLoops(ctx).get(ids[0]!)).toMatchObject({ postedHeadOid: 'h5' })
   })
 })
 
