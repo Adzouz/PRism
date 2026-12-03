@@ -216,6 +216,7 @@ export const runs = sqliteTable(
     reviewedHeadOid: text('reviewed_head_oid'),
     reviewedBaseOid: text('reviewed_base_oid'),
     reportJson: text('report_json'),
+    qaJson: text('qa_json'),
     changesJson: text('changes_json'),
     repliesJson: text('replies_json'),
     threadsJson: text('threads_json'),
@@ -319,7 +320,7 @@ export const postGates = sqliteTable('post_gates', {
   runId: integer('run_id')
     .primaryKey()
     .references(() => runs.id, { onDelete: 'cascade' }),
-  kind: text('kind', { enum: ['review', 'address', 'replies', 'conflicts'] }).notNull(),
+  kind: text('kind', { enum: ['review', 'address', 'replies', 'conflicts', 'qa'] }).notNull(),
   mode: text('mode', { enum: ['submit', 'draft'] }),
   event: text('event', { enum: ['approve', 'comment', 'request_changes'] }),
   body: text('body'),

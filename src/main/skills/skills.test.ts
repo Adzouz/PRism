@@ -116,9 +116,29 @@ describe('matching', () => {
     expect(byStage).toEqual({
       review: 'code-review',
       're-review': 'pr-re-review',
+      qa: null,
       'test-plan': 'helper',
       address: null,
       'draft-replies': null,
+    })
+  })
+
+  it('binds a QA skill to QA test, never a QA plan or a review', () => {
+    const proposals = proposeFromSource(
+      [
+        s('qa-plan', 'Write a test plan'),
+        s('pr-qa', 'Test a PR and prove it, from pr-review on every review and re-review'),
+        s('review-helper', 'Pull request review'),
+      ],
+      null,
+      null,
+    )
+    const byStage = Object.fromEntries(proposals.map((p) => [p.stage, p.skill?.name ?? null]))
+    expect(byStage).toMatchObject({
+      review: 'review-helper',
+      're-review': null,
+      qa: 'pr-qa',
+      'test-plan': 'qa-plan',
     })
   })
 })

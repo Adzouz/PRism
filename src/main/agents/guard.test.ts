@@ -859,6 +859,18 @@ describe('tool guard', () => {
     expect(toolBlockReason('Read', { file_path: '/etc/hosts' }, options)).toBeNull()
   })
 
+  it('lets a read-only stage with a scratch folder edit only there', () => {
+    const qa = { readOnly: true, worktree: '/w/pr-1', scratch: '/data/qa/run-3' }
+    expect(toolBlockReason('Write', { file_path: '/data/qa/run-3/check.mjs' }, qa)).toBeNull()
+    expect(toolBlockReason('Write', { file_path: '/w/pr-1/a.ts' }, qa)).toContain('/data/qa/run-3')
+    expect(toolBlockReason('Write', { file_path: '/data/qa/run-30/a.ts' }, qa)).not.toBeNull()
+    expect(
+      toolBlockReason('Edit', { file_path: '/data/qa/run-3/../run-4/a.ts' }, qa),
+    ).not.toBeNull()
+    expect(toolBlockReason('Write', {}, qa)).not.toBeNull()
+    expect(toolBlockReason('Bash', { command: 'git apply fix.patch' }, qa)).not.toBeNull()
+  })
+
   it('resolves symlinks before comparing edit paths', async () => {
     const base = await mkdtemp(join(tmpdir(), 'prism-guard-'))
     const worktree = join(base, 'pr-1')

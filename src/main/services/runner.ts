@@ -54,8 +54,10 @@ import {
   listRunsForPr,
   openReviewFindings,
   pendingAsk,
+  qaScratchDir,
   recordUsage,
   saveChanges,
+  saveQa,
   saveReplies,
   saveReview,
   splitRepeats,
@@ -113,6 +115,7 @@ type CheckoutNode = {
 const reportedBy: Record<Stage, (run: Run) => boolean> = {
   review: (run) => run.report !== null,
   're-review': (run) => run.report !== null,
+  qa: (run) => run.qa !== null,
   'test-plan': (run) => run.report !== null,
   address: (run) => run.changes !== null,
   'draft-replies': (run) => run.replies.length > 0,
@@ -122,6 +125,7 @@ const reportedBy: Record<Stage, (run: Run) => boolean> = {
 const reportTool: Record<Stage, string> = {
   review: 'prism_report_findings',
   're-review': 'prism_report_findings',
+  qa: 'prism_report_qa',
   'test-plan': 'prism_report_findings',
   address: 'prism_report_changes',
   'draft-replies': 'prism_draft_replies',
@@ -320,6 +324,20 @@ export function createRunner(deps: RunnerDeps) {
         return `Recorded the ${report.verdict} verdict with ${kept.length} finding(s).${dropped}`
       },
       reportPriorStatus: (items) => `Updated ${setPriorStatus(ctx, prId, items)} finding(s).`,
+      reportQa: (report) => {
+        if (getRunRow(ctx, runId).stage !== 'qa') {
+          throw new Error('Nothing was recorded: prism_report_qa is only for QA test runs.')
+        }
+        if (reviewPosted(runId)) {
+          throw new Error(
+            'Nothing was recorded: this QA report is already posted on GitHub. Answer in your reply instead. New commits get a new QA test.',
+          )
+        }
+        const saved = saveQa(ctx, runId, report)
+        emit.run(saved)
+        emit.prsChanged()
+        return 'Recorded the QA report. The user decides whether to post it on the pull request.'
+      },
       reportChanges: (changes) => {
         const saved = saveChanges(ctx, runId, changes)
         emit.run(saved)
@@ -534,6 +552,7 @@ export function createRunner(deps: RunnerDeps) {
         merge,
         threads,
         findings: addressed,
+        scratchDir: run.stage === 'qa' ? qaScratchDir(ctx.userData, runId) : null,
       }),
     }
   }
@@ -568,6 +587,11 @@ export function createRunner(deps: RunnerDeps) {
         extraDirs = first.skillDir ? [first.skillDir] : []
         prompt = first.prompt
       }
+      const scratchDir = run.stage === 'qa' ? qaScratchDir(ctx.userData, runId) : null
+      if (scratchDir) {
+        await mkdir(scratchDir, { recursive: true })
+        extraDirs = [...extraDirs, scratchDir]
+      }
       const { env, executable, shell = null, shellError = null } = await agentEnv()
       Object.assign(env, pushBlockEnv(env, projectRoot ? await remoteUrls(projectRoot) : []))
       if (projectRoot && !run.sessionId) {
@@ -596,6 +620,7 @@ export function createRunner(deps: RunnerDeps) {
           model: run.model,
           stage: run.stage,
           readOnly: readOnlyStages.has(run.stage),
+          scratchDir,
           systemAppend: prismContract,
           extraDirs,
           env,

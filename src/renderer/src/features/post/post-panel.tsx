@@ -17,7 +17,6 @@ import {
   Upload,
 } from 'lucide-react'
 import {
-  boardColumns,
   findingComment,
   postModeLabels,
   pushesCode,
@@ -51,9 +50,9 @@ import {
   useUpdateGate,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { age, useBoardStore, useNow } from '../board/model'
+import { age, stageLabel, useBoardStore, useNow } from '../board/model'
 import { NextStepButton } from '../board/next-step'
-import { Loading, Markdown, verdictLabel } from '../runs/parts'
+import { Loading, Markdown, qaLabel, qaTone, verdictLabel } from '../runs/parts'
 import { gateRuns, outcomeOf } from './steps'
 import { Heading, severityOrder, severityTone, ThreadContext } from '../runs/runs-panel'
 
@@ -361,6 +360,39 @@ function ReviewSection({ gate, run }: { gate: PostGate; run: Run }) {
   )
 }
 
+function QaSection({ gate, run }: { gate: PostGate; run: Run }) {
+  const update = useUpdateGate()
+  const original = run.qa?.report ?? ''
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center gap-2">
+        <Heading>Report</Heading>
+        {run.qa && <Badge variant={qaTone[run.qa.result]}>{qaLabel[run.qa.result]}</Badge>}
+      </div>
+      <BlurText
+        label="QA report"
+        value={gate.body}
+        rows={14}
+        placeholder="The report to post as a comment on the pull request"
+        disabled={gate.live}
+        onSave={(body) => update.mutate({ runId: gate.runId, body })}
+      />
+      {gate.body !== original && original && !gate.live && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7"
+          onClick={() => update.mutate({ runId: gate.runId, body: original })}
+        >
+          <RotateCcw />
+          Reset to the agent's report
+        </Button>
+      )}
+      <ErrorText error={update.error} />
+    </section>
+  )
+}
+
 function AddressSection({ gate }: { gate: PostGate }) {
   const worktree = gate.worktree
   if (!worktree) return null
@@ -493,6 +525,7 @@ function RepliesSection({ gate }: { gate: PostGate }) {
 }
 
 function postLabel(gate: PostGate) {
+  if (gate.kind === 'qa') return 'Post report'
   if (gate.kind === 'review')
     return gate.mode === 'submit' ? 'Submit review' : 'Stage pending review'
   const count = gate.replies.filter((reply) => reply.selected && !reply.postedUrl).length
@@ -560,7 +593,9 @@ function Closed({ gate, pr }: { gate: PostGate; pr: BoardPr }) {
           ? `${gate.mode === 'submit' ? 'Review submitted' : 'Pending review staged'} with ${gate.findings.included} finding${gate.findings.included === 1 ? '' : 's'}`
           : gate.kind === 'conflicts'
             ? 'Merge pushed to GitHub'
-            : `${posted.length} repl${posted.length === 1 ? 'y' : 'ies'} posted`}
+            : gate.kind === 'qa'
+              ? 'QA report posted'
+              : `${posted.length} repl${posted.length === 1 ? 'y' : 'ies'} posted`}
         <span className="font-normal text-muted-foreground">· {ago(gate.postedAt!, now)}</span>
       </p>
       {gate.kind === 'review' && gate.mode === 'draft' && (
@@ -610,6 +645,7 @@ function StepTitle({ run, now }: { run: Run; now: number }) {
       {run.report && run.stage !== 'draft-replies' && (
         <span className="text-muted-foreground">· {verdictLabel[run.report.verdict]}</span>
       )}
+      {run.qa && <span className="text-muted-foreground">· {qaLabel[run.qa.result]}</span>}
       <span className={cn('text-xs', toneText[outcome.tone])}>{outcome.label}</span>
       <span className="text-xs text-muted-foreground">· {age(outcome.at, now)}</span>
     </>
@@ -679,6 +715,7 @@ function Gate({ run, pr }: { run: Run; pr: BoardPr }) {
           {gate.warning && <p className="text-sm text-warning select-text">{gate.warning}</p>}
           <Checklist gate={gate} />
           {gate.kind === 'review' && <ReviewSection gate={gate} run={run} />}
+          {gate.kind === 'qa' && <QaSection gate={gate} run={run} />}
           {pushesCode(gate.kind) && <AddressSection gate={gate} />}
           {(gate.kind === 'address' || gate.kind === 'replies') && <RepliesSection gate={gate} />}
           {run.changes?.summary && pushesCode(gate.kind) && (
@@ -701,7 +738,7 @@ function Gate({ run, pr }: { run: Run; pr: BoardPr }) {
                   {postLabel(gate)}
                   {gate.nextStage && (
                     <span className="font-normal opacity-80">
-                      → {boardColumns.mine.find((column) => column.stage === gate.nextStage)?.label}
+                      → {stageLabel(pr.tab, gate.nextStage)}
                     </span>
                   )}
                 </Button>
@@ -757,8 +794,8 @@ export function PostPanel({ pr }: { pr: BoardPr }) {
     return (
       <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
         <Inbox className="size-6" />
-        Nothing here yet. Finished review, address and draft-replies runs show up here, newest
-        first.
+        Nothing here yet. Finished review, QA test, address and draft-replies runs show up here,
+        newest first.
       </div>
     )
   }

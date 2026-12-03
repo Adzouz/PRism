@@ -6,6 +6,7 @@ const postedLabel: Record<GateKind, string> = {
   address: 'Addressed',
   replies: 'Replies posted',
   conflicts: 'Merged and pushed',
+  qa: 'Report posted',
 }
 
 export function outcomeOf(run: Run): { label: string; tone: TimelineTone; at: number } {

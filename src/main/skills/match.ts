@@ -15,6 +15,10 @@ const keywords: Record<SkillStage, { names: string[]; words: string[] }> = {
     names: ['re-review', 'rereview', 'pr-re-review', 'incremental-review'],
     words: ['re-review', 'incremental review', 'review again'],
   },
+  qa: {
+    names: ['pr-qa', 'qa', 'qa-pr', 'pr-testing', 'test-pr'],
+    words: ['test a pr', 'test the pr', 'qa a pr', 'test proof', 'test a pull request'],
+  },
   'test-plan': {
     names: ['test-plan', 'pr-test-plan', 'how-to-test', 'qa-plan'],
     words: ['test plan', 'how to test', 'testing instructions'],
@@ -33,7 +37,9 @@ function score(skill: ScannedSkill, stage: SkillStage) {
   const name = skill.name.toLowerCase()
   const description = skill.description.toLowerCase()
   const { names, words } = keywords[stage]
-  if (stage === 'review' && /re-?review|address|repl/.test(name)) return 0
+  if (stage === 'review' && /re-?review|address|repl|qa/.test(name)) return 0
+  if (stage === 're-review' && /qa|test/.test(name)) return 0
+  if (stage === 'qa' && /plan/.test(name)) return 0
   const nameIndex = names.indexOf(name)
   if (nameIndex !== -1) return 100 - nameIndex
   if (names.some((candidate) => name.includes(candidate))) return 50

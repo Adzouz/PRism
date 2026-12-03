@@ -19,6 +19,7 @@ import { setRepoPostMode } from './repos'
 import {
   bodyFindings,
   listFindings,
+  saveQa,
   saveReplies,
   saveReview,
   updateFinding,
@@ -85,6 +86,11 @@ function fakeApi(live: Live) {
     if (name === 'UpdateReview' || name === 'SubmitReview') {
       const key = name === 'UpdateReview' ? 'updatePullRequestReview' : 'submitPullRequestReview'
       return ok({ [key]: { pullRequestReview: { id: 'PRR_0', url: 'https://x/pending' } } })
+    }
+    if (name === 'AddComment') {
+      return ok({
+        addComment: { commentEdge: { node: { id: 'IC_1', url: 'https://x/comment-1' } } },
+      })
     }
     if (name === 'Reply') {
       if (replyCount === failReplyAt) throw new Error('GitHub is down')
@@ -625,6 +631,53 @@ describe('replies gate', () => {
     const gate = await actions.get(runId)
     expect(gate.replies).toMatchObject([{ threadId: 'T1', body: 'Typed.', selected: true }])
     expect(gate.checks[0]!.ok).toBe(true)
+  })
+})
+
+describe('QA gate', () => {
+  const qa = {
+    result: 'failed' as const,
+    summary: 'The new test passes without the fix.',
+    report: '## QA test: Failed on `head1`\n\nThe new test passes without the fix.',
+  }
+
+  it('posts the edited report as a tagged pull request comment and keeps the card in place', async () => {
+    const { ctx, pr, addRun } = await setup()
+    const runId = addRun('qa')
+    saveQa(ctx, runId, qa)
+    ctx.db.insert(prFlags).values({ prId: pr.id, manualStage: 're-review' }).run()
+    const fake = fakeApi({ headRefOid: 'head1', viewerDidAuthor: false, pending: null })
+    const actions = createActions({ ctx, api: fake.api, emit: { prsChanged: () => {} } })
+    const gate = await actions.get(runId)
+    expect(gate).toMatchObject({ kind: 'qa', body: qa.report, ready: true, nextStage: null })
+    expect(gate.checks.map((check) => [check.key, check.ok])).toEqual([['comment', true]])
+    expect(gate.warning).toBeNull()
+
+    await actions.update({ runId, body: '' })
+    const empty = await actions.get(runId)
+    expect(empty.ready).toBe(false)
+    await expect(actions.post(runId)).rejects.toThrow(/Report written/)
+
+    await actions.update({ runId, body: `${qa.report}\n\nRan on macOS.` })
+    const posted = await actions.post(runId)
+    expect(fake.named('AddComment').map((call) => call.input)).toEqual([
+      { subjectId: 'PR_1', body: `${qa.report}\n\nRan on macOS.\n\n${aiTag}` },
+    ])
+    expect(fake.named('AddReview')).toHaveLength(0)
+    expect(posted).toMatchObject({ reviewUrl: 'https://x/comment-1' })
+    expect(posted.postedAt).not.toBeNull()
+    expect(listPrs(ctx)[0]).toMatchObject({ stage: 're-review', manual: true })
+  })
+
+  it('warns when the pull request moved since the QA test', async () => {
+    const { ctx, addRun } = await setup()
+    const runId = addRun('qa')
+    saveQa(ctx, runId, qa)
+    const fake = fakeApi({ headRefOid: 'head2', viewerDidAuthor: false, pending: null })
+    const actions = createActions({ ctx, api: fake.api, emit: { prsChanged: () => {} } })
+    const gate = await actions.get(runId)
+    expect(gate.warning).toContain('Tested at head1, but the pull request is now at head2')
+    expect(gate.ready).toBe(true)
   })
 })
 

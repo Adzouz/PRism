@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
@@ -5,6 +6,7 @@ import {
   askOptions,
   changesReport,
   draftReply,
+  qaReport,
   reviewReport,
   runEventKind,
   type Ask,
@@ -15,6 +17,7 @@ import {
   type DraftReply,
   type Finding,
   type FindingPatch,
+  type QaReport,
   type ReviewReport,
   type Run,
   type RunEvent,
@@ -154,6 +157,7 @@ function toRun(
     worktreePath: row.worktreePath,
     reviewedHeadOid: row.reviewedHeadOid,
     report: parse(reviewReport, row.reportJson, null as ReviewReport | null),
+    qa: parse(qaReport, row.qaJson, null as QaReport | null),
     changes: parse(changesReport, row.changesJson, null as ChangesReport | null),
     replies: parse(z.array(draftReply), row.repliesJson, [] as DraftReply[]),
     threadIds: parse(z.array(z.string()), row.threadsJson, [] as string[]),
@@ -357,6 +361,14 @@ export function saveReview(
       .run()
   })
   return getRun(ctx, runId)
+}
+
+export const qaScratchDir = (userData: string, runId: number) =>
+  join(userData, 'qa', `run-${runId}`)
+
+export function saveQa(ctx: Ctx, runId: number, report: QaReport): Run {
+  const clean = { ...report, report: withoutAiSignature(report.report) }
+  return updateRun(ctx, runId, { qaJson: JSON.stringify(redact(clean)) })
 }
 
 export function setPriorStatus(
@@ -576,7 +588,7 @@ export function isStaleVerdict(
   headOid: string | null,
 ) {
   return (
-    reviewStages.has(run.stage) &&
+    (reviewStages.has(run.stage) || run.stage === 'qa') &&
     run.status === 'done' &&
     !!run.reviewedHeadOid &&
     !!headOid &&
@@ -625,6 +637,7 @@ export function latestBoardRuns(ctx: Ctx, onlyPrId?: number) {
   }
   const counts = new Map<number, number>()
   const verdicts = new Map<number, ReviewReport['verdict']>()
+  const qaResults = new Map<number, QaReport['result']>()
   const closed = new Set<number>()
   if (used.size > 0) {
     for (const item of ctx.db
@@ -647,12 +660,14 @@ export function latestBoardRuns(ctx: Ctx, onlyPrId?: number) {
       counts.set(item.runId, (counts.get(item.runId) ?? 0) + 1)
     }
     for (const item of ctx.db
-      .select({ id: runs.id, reportJson: runs.reportJson })
+      .select({ id: runs.id, reportJson: runs.reportJson, qaJson: runs.qaJson })
       .from(runs)
       .where(inArray(runs.id, [...used]))
       .all()) {
       const verdict = parse(reviewReport, item.reportJson, null as ReviewReport | null)?.verdict
       if (verdict) verdicts.set(item.id, verdict)
+      const qa = parse(qaReport, item.qaJson, null as QaReport | null)?.result
+      if (qa) qaResults.set(item.id, qa)
     }
   }
   const info = (row: Row | undefined): BoardRunInfo | null =>
@@ -664,6 +679,7 @@ export function latestBoardRuns(ctx: Ctx, onlyPrId?: number) {
           progress: row.progress,
           error: row.error,
           verdict: verdicts.get(row.id) ?? null,
+          qaResult: qaResults.get(row.id) ?? null,
           findings: counts.get(row.id) ?? 0,
           ask: row.status === 'needs_you' ? pendingAsk(ctx, row.id) : null,
           endedAt: row.endedAt,
@@ -706,6 +722,7 @@ const runGroups: Stage[][] = [
   ['review', 're-review'],
   ['address'],
   ['resolve-conflicts'],
+  ['qa'],
   ['test-plan'],
   ['draft-replies'],
 ]

@@ -3,11 +3,12 @@ import { stageLabels, type Run } from '@shared/domain'
 import { EmptyState, ErrorText } from '@/components/page'
 import { usePrs, useRuns } from '@/lib/api'
 import { age, useBoardStore, useNow } from '../board/model'
-import { Loading, RunStatusBadge, isLive, verdictLabel } from './parts'
+import { Loading, RunStatusBadge, isLive, qaLabel, verdictLabel } from './parts'
 
 function runNote(run: Run) {
   if (isLive(run.status)) return run.progress
   if (run.status === 'needs_you') return run.ask?.prompt
+  if (run.qa) return `${qaLabel[run.qa.result]} · ${run.qa.summary}`
   if (run.report && run.stage !== 'test-plan') return verdictLabel[run.report.verdict]
   return run.error
 }

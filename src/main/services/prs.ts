@@ -55,6 +55,7 @@ const boardRunOf = (run: BoardRunInfo, headOid: string | null): BoardPr['run'] =
   progress: run.progress,
   error: run.error,
   verdict: run.verdict,
+  qaResult: run.qaResult,
   findings: run.findings,
   ask: run.ask,
   stale: isStaleVerdict(run, headOid),

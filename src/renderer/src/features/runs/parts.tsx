@@ -10,7 +10,14 @@ import {
   MessageCircleQuestion,
   Send,
 } from 'lucide-react'
-import { verdictLabels, type Ask, type ReviewReport, type RunStatus } from '@shared/domain'
+import {
+  qaResultLabels,
+  verdictLabels,
+  type Ask,
+  type QaResult,
+  type ReviewReport,
+  type RunStatus,
+} from '@shared/domain'
 import { ErrorText } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -67,6 +74,15 @@ export const verdictTone: Record<ReviewReport['verdict'], 'success' | 'default' 
   approve: 'success',
   comment: 'default',
   request_changes: 'destructive',
+}
+
+export const qaLabel = qaResultLabels
+
+export const qaTone: Record<QaResult, 'success' | 'warning' | 'destructive'> = {
+  passed: 'success',
+  partial: 'warning',
+  failed: 'destructive',
+  not_tested: 'destructive',
 }
 
 export function Loading({ children }: { children: ReactNode }) {

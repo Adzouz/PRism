@@ -61,6 +61,8 @@ import {
   Markdown,
   RunStatusBadge,
   statusLabel,
+  qaLabel,
+  qaTone,
   verdictLabel,
   verdictTone,
 } from './parts'
@@ -423,6 +425,23 @@ function RunDetail({
       <ErrorText error={cancel.error ?? dismiss.error ?? resume.error} />
       {run.error && <p className="text-sm text-destructive select-text">{run.error}</p>}
 
+      {run.qa && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Heading>QA result</Heading>
+            <Badge variant={qaTone[run.qa.result]}>{qaLabel[run.qa.result]}</Badge>
+          </div>
+          {stale && (
+            <p className="flex items-center gap-1.5 text-sm text-warning">
+              <GitCommitHorizontal className="size-4 shrink-0" />
+              New commits since this QA test. Run it again to cover them.
+            </p>
+          )}
+          <p className="text-sm">{run.qa.summary}</p>
+          <Markdown text={run.qa.report} />
+        </section>
+      )}
+
       {run.report && run.stage === 'test-plan' && (
         <section className="space-y-3">
           <Heading>How to test</Heading>
@@ -497,6 +516,7 @@ function RunTitle({ run, now }: { run: Run; now: number }) {
       {run.report && run.stage !== 'draft-replies' && (
         <span className="text-muted-foreground">· {verdictLabel[run.report.verdict]}</span>
       )}
+      {run.qa && <span className="text-muted-foreground">· {qaLabel[run.qa.result]}</span>}
       <span className={cn('text-xs', toneText[runTone(run)])}>
         {run.status === 'done' && run.dismissedAt !== null ? 'Dismissed' : statusLabel[run.status]}
       </span>

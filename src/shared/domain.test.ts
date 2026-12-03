@@ -44,6 +44,14 @@ describe('columnStage', () => {
     expect(boardColumns.reviews[1]).toMatchObject({ stage: 'to-review', needsMe: true })
   })
 
+  it('names Changes requested Waiting on author on Reviews', () => {
+    const changes = (tab: 'mine' | 'reviews') =>
+      boardColumns[tab].find((column) => column.stage === 'changes-requested')
+    expect(changes('mine')).toMatchObject({ label: 'Changes requested', needsMe: true })
+    expect(changes('reviews')).toMatchObject({ label: 'Waiting on author' })
+    expect(changes('reviews')?.needsMe).toBeFalsy()
+  })
+
   it('maps action columns to the stage they run', () => {
     expect(columnStage('reviewing', pr)).toBe('re-review')
     expect(columnStage('reviewing', { ...pr, reviewed: false })).toBe('review')

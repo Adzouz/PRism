@@ -1,4 +1,11 @@
-import type { ChangesReport, DraftReply, Finding, ReviewReport, Stage } from '@shared/domain'
+import type {
+  ChangesReport,
+  DraftReply,
+  Finding,
+  QaReport,
+  ReviewReport,
+  Stage,
+} from '@shared/domain'
 import type { NewFinding } from '../services/runs'
 import type { ShellContext } from './guard'
 
@@ -6,6 +13,7 @@ export type PrismTools = {
   reportFindings: (report: ReviewReport, findings: NewFinding[]) => string | Promise<string>
   reportPriorStatus: (items: { findingId: number; status: Finding['status'] }[]) => string
   reportChanges: (changes: ChangesReport) => string
+  reportQa: (report: QaReport) => string
   draftReplies: (replies: DraftReply[]) => string
   askUser: (input: { question: string; options?: string[]; placeholder?: string }) => string
   progress: (label: string) => string
@@ -28,6 +36,7 @@ export type SegmentInput = {
   model: string
   stage: Stage
   readOnly: boolean
+  scratchDir: string | null
   systemAppend: string
   extraDirs: string[]
   env: Record<string, string>

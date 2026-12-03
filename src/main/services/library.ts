@@ -352,6 +352,34 @@ export function clearBinding(ctx: Ctx, input: { repoId: number | null; stage: St
     .run()
 }
 
+export async function bindNewStages(ctx: Ctx) {
+  const bound = new Set(
+    ctx.db
+      .select({ stage: stageBindings.stage })
+      .from(stageBindings)
+      .all()
+      .map((row) => row.stage),
+  )
+  const missing = skillStages.filter((stage) => !bound.has(stage))
+  if (missing.length === 0) return []
+  const builtin = await ensureBuiltinSource(ctx)
+  const matches = proposeFromSource(await scanSkills(builtin.localPath!), null, null)
+  const added: Stage[] = []
+  for (const stage of missing) {
+    const starter = matches.find((match) => match.stage === stage)?.skill
+    if (!starter) continue
+    const skill = await importSkill(ctx, {
+      sourceId: builtin.id,
+      relDir: starter.relDir,
+      mode: 'copy',
+    })
+    setBinding(ctx, { repoId: null, stage, skillId: skill.id, validated: true })
+    added.push(stage)
+  }
+  if (added.length > 0) ctx.skillsChanged()
+  return added
+}
+
 export function effectiveBindings(ctx: Ctx, repoId: number | null): EffectiveBinding[] {
   const rows = ctx.db.select().from(stageBindings).all()
   const sourceNames = new Map(

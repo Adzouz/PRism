@@ -19,7 +19,12 @@ import { createActions } from './services/actions'
 import { createAutoRun } from './services/autorun'
 import { createWorktreeCleanup } from './services/cleanup'
 import { createGithubApi } from './services/gh-api'
-import { refreshBuiltinSkills, stopWatching, watchLinkedSkills } from './services/library'
+import {
+  bindNewStages,
+  refreshBuiltinSkills,
+  stopWatching,
+  watchLinkedSkills,
+} from './services/library'
 import { createMiradorBridge } from './services/mirador'
 import { getNotificationSettings, setNotificationSettings } from './services/notices'
 import { createRunner, type AgentRunner } from './services/runner'
@@ -109,9 +114,9 @@ void app.whenReady().then(() => {
     skillsChanged: () => emit('skills:changed', null),
   }
   watchLinkedSkills(ctx)
-  void refreshBuiltinSkills(ctx).catch((error) =>
-    console.warn('Could not refresh the built-in skills:', error),
-  )
+  void refreshBuiltinSkills(ctx)
+    .then(() => (isOnboarded(ctx) ? bindNewStages(ctx) : []))
+    .catch((error) => console.warn('Could not refresh the built-in skills:', error))
 
   const api = createGithubApi()
   const desk = createDesktop({

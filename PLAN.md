@@ -107,6 +107,7 @@ Project settings, hooks and MCP config always come from the user's clone, never 
 | --- | --- |
 | Review | Full review of a PR → findings + verdict |
 | Re-review | Incremental review since the last reviewed commit (§7) |
+| QA test | Run the PR's tests, checks and the claimed behaviour on its head → result + proof, posted as a PR comment after the user confirms |
 | Test plan | Write "How to test" when the PR has none |
 | Address comments | Fix named review threads in the worktree, draft replies |
 | Draft replies | Write replies for threads (also runs standalone) |
@@ -189,16 +190,16 @@ Action columns run something when a card is dropped on them; state columns show 
 | Waiting review | state | My PRs only: nobody reviewed yet, or address / replies posted, waiting on reviewers (drop on Reviewing to self-review) |
 | To review | state | Reviews only: review requested, nothing reviewed yet |
 | Reviewing | **action**: review / re-review | Review run active, or finished with its post gate open |
-| Changes requested | state | Last posted review is NO GO or GO WITH NITS; on Reviews also my review with no new commits since |
+| Changes requested (My PRs) / Waiting on author (Reviews) | state | Last posted review is NO GO or GO WITH NITS; on Reviews also my review with no new commits since |
 | Addressing | **action**: address (My PRs only) | Address run active, or finished with its post gate open |
 | To re-review | state | New commits pushed after a NO GO / GO WITH NITS was posted (after a GO: any commit the review did not cover); drop on Reviewing to re-review |
 | To approve | state | Last posted review is GO |
 | Approved | **action**: approve | Approved on GitHub, or approved from PRism at the current head. Own PR: GitHub refuses Approve, so PRism posts a Comment saying GO |
 | Done | state | Merged / closed |
 
-Posting a gate moves the card: review → To approve (GO) or Changes requested (GO WITH NITS, NO GO), or straight to Approved when submitted as Approve; address and replies on My PRs → Waiting review (back to the reviewers). Skipping a gate moves it the same way.
+Posting a gate moves the card: review → To approve (GO) or Changes requested / Waiting on author (GO WITH NITS, NO GO), or straight to Approved when submitted as Approve; address and replies on My PRs → Waiting review (back to the reviewers). Skipping a gate moves it the same way.
 
-**Next step:** the drawer header, and the summary of a posted or skipped gate, show a split button for cards in state columns. Its main action moves the loop forward (To review / Waiting review / To re-review → review or re-review run, Changes requested → address on My PRs or To re-review on Reviews, To approve → approve); its menu lists every other run, Approve, and every other state column. On My PRs, a card in To approve that still has unresolved comments (the nits of a GO WITH NITS) also shows **Address N comments** next to **Post GO**.
+**Next step:** the drawer header, and the summary of a posted or skipped gate, show a split button for cards in state columns. Its main action moves the loop forward (To review / Waiting review / To re-review → review or re-review run, Changes requested → address on My PRs, Waiting on author → To re-review on Reviews, To approve → approve); its menu lists every other run, Approve, and every other state column. On My PRs, a card in To approve that still has unresolved comments (the nits of a GO WITH NITS) also shows **Address N comments** next to **Post GO**.
 
 **Card:** repo chip, `#num`, Draft tag and dashed border while the pull request is a draft, title, author avatar, stage age, CI dot, labels, size, verdict badge, unresolved threads, star, live spinner, Needs-you glow.
 

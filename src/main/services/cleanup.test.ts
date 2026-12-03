@@ -1,4 +1,6 @@
-import { resolve } from 'node:path'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import type { RunStatus } from '@shared/domain'
@@ -6,6 +8,8 @@ import { openDb } from '../db/client'
 import { prs, repos, runs } from '../db/schema'
 import { cleanupDoneWorktrees, createWorktreeCleanup, type CleanupReport } from './cleanup'
 import type { Ctx } from './context'
+import { exists } from './git'
+import { qaScratchDir } from './runs'
 import type { WorktreeRemoval } from './worktrees'
 
 const migrations = resolve(__dirname, '../../../drizzle')
@@ -56,12 +60,12 @@ function setup() {
       })
       .returning()
       .get().id
-  const addRun = (prId: number, status: RunStatus, worktreePath: string | null) =>
+  const addRun = (prId: number, status: RunStatus, worktreePath: string | null, stage = 'review') =>
     ctx.db
       .insert(runs)
       .values({
         prId,
-        stage: 'review',
+        stage,
         agent: 'claude',
         model: 'claude-opus-5-5',
         status,
@@ -133,6 +137,71 @@ describe('cleanupDoneWorktrees', () => {
 
     expect(remove.mock.calls.map(([, pr]) => pr.number)).toEqual([6, 7])
     expect(report.kept).toEqual([{ path: `${root}/pr-6`, reason: 'git worktree remove failed' }])
+  })
+})
+
+describe('QA scratch folders', () => {
+  it('removes the scratch folders of QA runs once their pull request is closed', async () => {
+    const { ctx, addPr, addRun } = setup()
+    ctx.userData = await mkdtemp(join(tmpdir(), 'prism-cleanup-'))
+    const open = addRun(addPr(1, 'OPEN'), 'done', null, 'qa')
+    const merged = addRun(addPr(2, 'MERGED'), 'done', null, 'qa')
+    for (const runId of [open, merged]) {
+      await mkdir(qaScratchDir(ctx.userData, runId), { recursive: true })
+      await writeFile(join(qaScratchDir(ctx.userData, runId), 'log.txt'), 'ok')
+    }
+
+    await cleanupDoneWorktrees(ctx, async () => ({ status: 'missing' }))
+
+    expect(await exists(qaScratchDir(ctx.userData, open))).toBe(true)
+    expect(await exists(qaScratchDir(ctx.userData, merged))).toBe(false)
+  })
+
+  it('removes the scratch folders of runs that no longer exist, also without a clone', async () => {
+    const { ctx, addRepo, addPr, addRun } = setup()
+    ctx.userData = await mkdtemp(join(tmpdir(), 'prism-cleanup-'))
+    const noClone = addRun(addPr(3, 'MERGED', addRepo('docs', null, null)), 'done', null, 'qa')
+    const busy = addPr(4, 'MERGED')
+    const active = addRun(busy, 'running', null, 'qa')
+    const gone = 999
+    for (const runId of [noClone, active, gone]) {
+      await mkdir(qaScratchDir(ctx.userData, runId), { recursive: true })
+    }
+    await mkdir(join(ctx.userData, 'qa', 'notes'))
+
+    await cleanupDoneWorktrees(ctx, async () => ({ status: 'missing' }))
+
+    expect(await exists(qaScratchDir(ctx.userData, noClone))).toBe(false)
+    expect(await exists(qaScratchDir(ctx.userData, gone))).toBe(false)
+    expect(await exists(qaScratchDir(ctx.userData, active))).toBe(true)
+    expect(await exists(join(ctx.userData, 'qa', 'notes'))).toBe(true)
+  })
+
+  it('keeps going when a scratch folder cannot be deleted', async () => {
+    const { ctx, addPr, addRun } = setup()
+    ctx.userData = await mkdtemp(join(tmpdir(), 'prism-cleanup-'))
+    const stuck = addRun(addPr(1, 'MERGED'), 'done', null, 'qa')
+    const next = addRun(addPr(2, 'MERGED'), 'done', null, 'qa')
+    for (const runId of [stuck, next]) {
+      await mkdir(qaScratchDir(ctx.userData, runId), { recursive: true })
+    }
+    const remove = vi.fn<Remove>(async () => ({ status: 'removed', path: `${root}/pr-x` }))
+    const removeDir = vi.fn<(path: string) => Promise<void>>(async (path) => {
+      if (path === qaScratchDir(ctx.userData, stuck)) throw new Error('EACCES: permission denied')
+    })
+
+    const report = await cleanupDoneWorktrees(ctx, remove, removeDir)
+
+    expect(remove).toHaveBeenCalledTimes(2)
+    expect(removeDir.mock.calls.map(([path]) => path).sort()).toEqual(
+      [qaScratchDir(ctx.userData, stuck), qaScratchDir(ctx.userData, next)].sort(),
+    )
+    expect(report.kept).toEqual([
+      {
+        path: qaScratchDir(ctx.userData, stuck),
+        reason: 'could not delete the QA scratch folder: EACCES: permission denied',
+      },
+    ])
   })
 })
 

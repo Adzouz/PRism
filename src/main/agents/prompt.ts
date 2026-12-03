@@ -2,7 +2,13 @@ import { findingItem, type Finding, type ReviewThread, type Stage } from '@share
 import type { Delta } from '../services/delta'
 import type { BaseMerge } from '../services/merge'
 
-export const readOnlyStages = new Set<Stage>(['review', 're-review', 'test-plan', 'draft-replies'])
+export const readOnlyStages = new Set<Stage>([
+  'review',
+  're-review',
+  'qa',
+  'test-plan',
+  'draft-replies',
+])
 
 export const prismContract = `# PRism contract
 
@@ -39,6 +45,7 @@ export type PromptContext = {
   merge?: BaseMerge | null
   threads: ReviewThread[]
   findings?: Finding[]
+  scratchDir?: string | null
 }
 
 const reportSteps: Record<Stage, string> = {
@@ -46,6 +53,7 @@ const reportSteps: Record<Stage, string> = {
     'When the review is complete, call `prism_report_findings` once with the verdict, a short summary, the dimensions you checked and every finding.',
   're-review':
     'If earlier findings are listed below, first call `prism_report_prior_status` with the status of each. Then review the scope below and call `prism_report_findings` with new findings only. PRism drops findings that repeat an open earlier one.',
+  qa: 'When testing is done, call `prism_report_qa` once with the result, a one-line summary and the full report in Markdown. PRism shows the report to the user, who decides whether to post it as a comment on the pull request.',
   'test-plan':
     'Write the "How to test" plan and return it as the `summary` of `prism_report_findings` (verdict `comment`, no findings).',
   address:
@@ -84,6 +92,7 @@ export function buildPrompt(context: PromptContext) {
   }
   if (context.stage === 'resolve-conflicts' && context.merge)
     lines.push('', ...mergeLines(context.merge))
+  if (context.stage === 'qa') lines.push('', ...qaLines(context))
   lines.push('', '## Reporting', '', reportSteps[context.stage])
   if (context.stage === 'address' || context.stage === 'draft-replies') {
     lines.push('', '## Review threads to handle', '')
@@ -161,6 +170,26 @@ function threadLines(thread: ReviewThread) {
     ...(hidden > 0 ? [`- … ${hidden} earlier comment(s)`] : []),
     ...shown.map((comment) => `- @${comment.author}: ${excerpt(comment.body)}`),
     '',
+  ]
+}
+
+function qaLines(context: PromptContext) {
+  const head = context.headOid.slice(0, 12)
+  return [
+    '## Testing',
+    '',
+    `Test the code at ${head}: every check runs on that head, and the report names it. If the pull request moves while you test, say so in the report.`,
+    '',
+    '- A result counts only when you ran it and saw it: a command with its exit code and the output line that shows the result, an HTTP status with a body excerpt, a screenshot. Green CI, reading the tests or "the code looks right" are not results.',
+    '- A check you could not run is reported as not run, with the reason. Never invent a pass.',
+    '- The worktree is read-only: do not edit, stage, revert or check out files in it. Installing dependencies, building and running tests and the app there is fine.',
+    ...(context.scratchDir
+      ? [
+          `- Write scripts, screenshots and logs in the scratch folder ${context.scratchDir} (the Write tool works there).`,
+        ]
+      : []),
+    '- Before you report, stop the servers and background processes you started, and delete the files your checks created in the worktree that git does not ignore (`git status` lists them).',
+    '- The report is posted on GitHub as is: no local paths, secrets or tokens in it.',
   ]
 }
 
