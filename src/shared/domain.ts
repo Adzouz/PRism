@@ -502,6 +502,8 @@ export const threadComment = z.object({
 
 export const reviewThread = z.object({
   id: z.string(),
+  kind: z.enum(['thread', 'review']),
+  changesRequested: z.boolean(),
   path: z.string(),
   line: z.number().nullable(),
   isResolved: z.boolean(),
@@ -520,6 +522,10 @@ export const threadStages: readonly Stage[] = ['address', 'draft-replies']
 export const findingItem = (id: number) => `finding:${id}`
 export const findingItemId = (item: string) =>
   item.startsWith('finding:') ? Number(item.slice('finding:'.length)) : null
+
+export const reviewItem = (nodeId: string) => `review:${nodeId}`
+export const reviewItemId = (item: string) =>
+  item.startsWith('review:') ? item.slice('review:'.length) : null
 
 export const runStagesByTab: Record<BoardTab, Stage[]> = {
   reviews: ['review', 're-review', 'qa', 'draft-replies', 'test-plan'],

@@ -131,7 +131,21 @@ describe('prompt', () => {
       priorFindings: [],
       threads: [
         {
+          id: 'review:PRR_1',
+          kind: 'review',
+          changesRequested: true,
+          path: '',
+          line: null,
+          isResolved: false,
+          isOutdated: false,
+          answered: false,
+          totalComments: 1,
+          comments: [comment('hubot', 'Two things:\n\n- move the tests\n- rename foo')],
+        },
+        {
           id: 'PRRT_1',
+          kind: 'thread',
+          changesRequested: false,
           path: 'src/a.ts',
           line: 7,
           isResolved: false,
@@ -146,6 +160,8 @@ describe('prompt', () => {
     expect(prompt).toContain('- … 2 earlier comment(s)')
     expect(prompt).toContain('- @u7: note 7')
     expect(prompt).toContain('threadId')
+    expect(prompt).toContain('### Review `review:PRR_1` · @hubot requested changes')
+    expect(prompt).toContain('> Two things:\n>\n> - move the tests\n> - rename foo')
     expect(buildPrompt({ ...context, stage: 'draft-replies', threads: [] })).toContain(
       'No review threads were selected',
     )

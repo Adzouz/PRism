@@ -127,6 +127,7 @@ async function setup(count = 1) {
 }
 
 let threadNodes: unknown[] = []
+let reviewNodes: unknown[] = []
 
 const answeredNode = (id: string) => {
   const node = threadNode(id, false)
@@ -168,6 +169,8 @@ const api: GithubApi = {
     (query.includes('query Threads')
       ? {
           node: {
+            reviews: { nodes: reviewNodes },
+            comments: { nodes: [] },
             reviewThreads: {
               pageInfo: { hasNextPage: false, endCursor: null },
               nodes: threadNodes,
@@ -675,6 +678,41 @@ describe('agent runner', () => {
     expect(getRun(ctx, empty.id).error).toBe(
       'There are no review threads or review findings waiting for an answer',
     )
+  })
+
+  it('hands a review that requests changes in its body only to address runs', async () => {
+    const { ctx, ids } = await setup()
+    threadNodes = [threadNode('T9', true)]
+    reviewNodes = [
+      {
+        id: 'PRR_9',
+        state: 'CHANGES_REQUESTED',
+        body: 'Please move the legacy tests to tests-next.',
+        submittedAt: '2026-11-02T10:00:00Z',
+        url: 'https://github.com/acme/app/pull/1#pullrequestreview-9',
+        viewerDidAuthor: false,
+        author: { __typename: 'User', login: 'octocat', avatarUrl: '' },
+        comments: { totalCount: 0 },
+      },
+    ]
+    const prompts: string[] = []
+    const { runner } = makeRunner(ctx, async (input) => {
+      prompts.push(input.prompt)
+      input.tools.reportChanges({
+        threads: [{ threadId: 'review:PRR_9', action: 'fix' }],
+        filesTouched: [],
+        checks: [],
+      })
+      input.tools.draftReplies([{ threadId: 'review:PRR_9', body: 'Moved them.' }])
+      return ok('s')
+    })
+    const run = runner.start({ prId: ids[0]!, stage: 'address' })
+    await until(() => getRun(ctx, run.id).status === 'done' && !runner.isActive(run.id))
+    reviewNodes = []
+    expect(getRun(ctx, run.id).threadIds).toEqual(['review:PRR_9'])
+    expect(prompts[0]).toContain('### Review `review:PRR_9` · @octocat requested changes')
+    expect(prompts[0]).toContain('> Please move the legacy tests to tests-next.')
+    expect(getRun(ctx, run.id).replies).toEqual([{ threadId: 'review:PRR_9', body: 'Moved them.' }])
   })
 
   it('fails draft replies when every thread is resolved or already answered', async () => {

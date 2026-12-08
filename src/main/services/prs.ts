@@ -7,6 +7,7 @@ import {
   type BoardSettings,
   type BoardStage,
   type PrDetail,
+  reviewItem,
   type ReviewThread,
 } from '@shared/domain'
 import { prFlags, prs, repos } from '../db/schema'
@@ -321,8 +322,14 @@ export async function prDetail(ctx: Ctx, api: GithubApi, id: number): Promise<Pr
 }
 
 const threadsQuery = `
-  query Threads($id: ID!, $after: String) {
+  query Threads($id: ID!, $after: String, $first: Boolean!) {
     node(id: $id) { ... on PullRequest {
+      reviews(last: 100) @include(if: $first) { nodes {
+        id state body submittedAt url viewerDidAuthor
+        author { __typename login avatarUrl }
+        comments { totalCount }
+      } }
+      comments(last: 100) @include(if: $first) { nodes { body createdAt viewerDidAuthor } }
       reviewThreads(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -358,7 +365,22 @@ type ThreadNode = {
   }
 }
 
+export type ReviewNode = {
+  id: string
+  state: string
+  body: string
+  submittedAt: string | null
+  url: string
+  viewerDidAuthor?: boolean
+  author: { __typename?: string; login: string; avatarUrl: string } | null
+  comments: { totalCount: number }
+}
+
+export type ConversationComment = { body: string; createdAt: string; viewerDidAuthor?: boolean }
+
 type ThreadsPage = {
+  reviews?: { nodes: ReviewNode[] }
+  comments?: { nodes: ConversationComment[] }
   reviewThreads: {
     pageInfo: { hasNextPage: boolean; endCursor: string | null }
     nodes: ThreadNode[]
@@ -369,18 +391,96 @@ export async function prThreads(ctx: Ctx, api: GithubApi, id: number): Promise<R
   const row = ctx.db.select({ nodeId: prs.nodeId }).from(prs).where(eq(prs.id, id)).get()
   if (!row) throw new Error(`Pull request ${id} not found`)
   const threads: ThreadNode[] = []
+  let reviews: ReviewNode[] = []
+  let comments: ConversationComment[] = []
   let after: string | null = null
   for (let page = 0; page < maxThreadPages; page += 1) {
     const { node }: { node: ThreadsPage | null } = await api.graphql<{
       node: ThreadsPage | null
-    }>(threadsQuery, { id: row.nodeId, after })
+    }>(threadsQuery, { id: row.nodeId, after, first: page === 0 })
     if (!node) throw new Error('Pull request not found on GitHub')
+    if (page === 0) {
+      reviews = node.reviews?.nodes ?? []
+      comments = node.comments?.nodes ?? []
+    }
     threads.push(...node.reviewThreads.nodes)
     if (!node.reviewThreads.pageInfo.hasNextPage) break
     after = node.reviewThreads.pageInfo.endCursor
   }
-  return threads.map((thread) => ({
+  return [...reviewItems(reviews, comments), ...threads.map(toThread)]
+}
+
+const hasText = (body: string) => body.trim() !== ''
+const submittedAt = (review: ReviewNode) =>
+  review.submittedAt ? Date.parse(review.submittedAt) : null
+
+const mentions = (body: string, login: string) =>
+  new RegExp(`(^|[^\\w-])@${login.replace(/\[bot\]$/, '')}(?![\\w-])`, 'i').test(body)
+
+function asksForAnswer(review: ReviewNode) {
+  if (review.viewerDidAuthor || !hasText(review.body)) return false
+  if (review.state === 'CHANGES_REQUESTED') return true
+  return (
+    review.state === 'COMMENTED' &&
+    review.comments.totalCount === 0 &&
+    review.author?.__typename !== 'Bot'
+  )
+}
+
+export function reviewItems(
+  reviews: ReviewNode[],
+  comments: ConversationComment[],
+): ReviewThread[] {
+  const submitted = reviews.filter((review) => submittedAt(review) !== null)
+  const mine = [
+    ...comments.filter((comment) => comment.viewerDidAuthor),
+    ...submitted
+      .filter((review) => review.viewerDidAuthor && hasText(review.body))
+      .map((review) => ({ body: review.body, createdAt: review.submittedAt! })),
+  ]
+  return submitted.filter(asksForAnswer).map((review) => {
+    const at = submittedAt(review)!
+    const login = review.author?.login ?? 'ghost'
+    const superseded = submitted.some(
+      (later) =>
+        later.author?.login === login &&
+        submittedAt(later)! > at &&
+        (later.state !== 'COMMENTED' || hasText(later.body)),
+    )
+    const answered = mine.some(
+      (comment) =>
+        Date.parse(comment.createdAt) > at &&
+        (comment.body.includes(review.url) || mentions(comment.body, login)),
+    )
+    return {
+      id: reviewItem(review.id),
+      kind: 'review' as const,
+      changesRequested: review.state === 'CHANGES_REQUESTED',
+      path: '',
+      line: null,
+      isResolved: superseded,
+      isOutdated: false,
+      totalComments: 1,
+      answered,
+      comments: [
+        {
+          id: review.id,
+          author: login,
+          avatar: review.author?.avatarUrl ?? null,
+          body: review.body,
+          createdAt: at,
+          url: review.url,
+        },
+      ],
+    }
+  })
+}
+
+function toThread(thread: ThreadNode): ReviewThread {
+  return {
     id: thread.id,
+    kind: 'thread',
+    changesRequested: false,
     path: thread.path,
     line: thread.line ?? thread.originalLine,
     isResolved: thread.isResolved,
@@ -396,5 +496,5 @@ export async function prThreads(ctx: Ctx, api: GithubApi, id: number): Promise<R
       createdAt: Date.parse(comment.createdAt),
       url: comment.url,
     })),
-  }))
+  }
 }
