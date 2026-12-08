@@ -54,6 +54,7 @@ import {
 import { useRepoFocus } from '@/lib/repo-focus'
 import { cn } from '@/lib/utils'
 import { age, useBoardStore, useNow } from '../board/model'
+import { LinearIssueCard, NewIssueButton } from '../linear/issue-card'
 import {
   AnswerForm,
   isLive,
@@ -103,8 +104,8 @@ export function Heading({ children }: { children: ReactNode }) {
   )
 }
 
-function Findings({ runId }: { runId: number }) {
-  const { data: findings, error } = useRunFindings(runId)
+function Findings({ run }: { run: Run }) {
+  const { data: findings, error } = useRunFindings(run.id)
   if (error && !findings) return <ErrorText error={error} />
   if (!findings?.length) return null
   const sorted = [...findings].sort(
@@ -116,10 +117,11 @@ function Findings({ runId }: { runId: number }) {
         <li key={finding.id} className="space-y-1.5 rounded-xl border p-3">
           <div className="flex items-center gap-2 text-xs">
             <Badge variant={severityTone[finding.severity]}>{finding.severity}</Badge>
-            <span className="truncate font-mono text-muted-foreground select-text">
+            <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground select-text">
               {finding.path}
               {finding.line ? `:${finding.line}` : ''}
             </span>
+            {!issueFor(run, finding.id) && <NewIssueButton findingId={finding.id} />}
           </div>
           <p className="text-sm font-medium select-text">{finding.title}</p>
           <Markdown text={finding.body} className="text-muted-foreground" />
@@ -128,9 +130,31 @@ function Findings({ runId }: { runId: number }) {
               {finding.suggestion}
             </pre>
           )}
+          <FindingIssue run={run} findingId={finding.id} />
         </li>
       ))}
     </ul>
+  )
+}
+
+export const issueFor = (run: Run, findingId: number) =>
+  run.issues.find((issue) => issue.findingId === findingId)
+
+export function FindingIssue({ run, findingId }: { run: Run; findingId: number }) {
+  const issue = issueFor(run, findingId)
+  return issue ? <LinearIssueCard issue={issue} /> : null
+}
+
+function LinearIssues({ run }: { run: Run }) {
+  const issues = run.issues.filter((issue) => issue.findingId === null)
+  if (issues.length === 0) return null
+  return (
+    <section className="space-y-2">
+      <Heading>Linear issues</Heading>
+      {issues.map((issue) => (
+        <LinearIssueCard key={issue.id} issue={issue} />
+      ))}
+    </section>
   )
 }
 
@@ -464,7 +488,7 @@ function RunDetail({
             </p>
           )}
           <Markdown text={run.report.summary} />
-          <Findings runId={run.id} />
+          <Findings run={run} />
         </section>
       )}
 
@@ -489,6 +513,8 @@ function RunDetail({
         <Transcript runId={run.id} live={live} pendingAskId={run.ask?.id ?? null} />
         {run.ask && <PendingQuestion key={run.ask.id} runId={run.id} ask={run.ask} />}
       </section>
+
+      <LinearIssues run={run} />
 
       <NextActions
         run={run}

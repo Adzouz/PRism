@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, safeStorage, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import type { OpenTarget } from '@shared/domain'
 import { themePreference } from '@shared/ipc'
@@ -10,6 +10,7 @@ import { emit } from './ipc/emit'
 import { boardHandlers } from './ipc/board-handlers'
 import { gateHandlers } from './ipc/gate-handlers'
 import { onboardingHandlers } from './ipc/handlers'
+import { linearHandlers } from './ipc/linear-handlers'
 import { registerIpc } from './ipc/register'
 import { runHandlers } from './ipc/run-handlers'
 import { claudeAdapter } from './agents/claude'
@@ -19,6 +20,7 @@ import { createActions } from './services/actions'
 import { createAutoRun } from './services/autorun'
 import { createWorktreeCleanup } from './services/cleanup'
 import { createGithubApi } from './services/gh-api'
+import { createLinear } from './services/linear'
 import {
   bindNewStages,
   refreshBuiltinSkills,
@@ -167,10 +169,21 @@ void app.whenReady().then(() => {
     },
   })
 
+  const linear = createLinear({
+    ctx,
+    secrets: {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (value) => safeStorage.encryptString(value).toString('base64'),
+      decrypt: (value) => safeStorage.decryptString(Buffer.from(value, 'base64')),
+    },
+    changed: (runId) => emit('runs:changed', getRun(ctx, runId)),
+  })
+
   const mirador = createMiradorBridge(ctx)
   runner = createRunner({
     ctx,
     api,
+    linear,
     adapters: { claude: claudeAdapter },
     emit: {
       run: (run) => {
@@ -230,6 +243,7 @@ void app.whenReady().then(() => {
     ...boardHandlers(ctx, api, sync, prsChanged),
     ...runHandlers(ctx, api, runner),
     ...gateHandlers(ctx, actions),
+    ...linearHandlers(ctx, linear),
   })
 
   createWindow()

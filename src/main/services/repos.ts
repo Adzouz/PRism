@@ -33,6 +33,8 @@ const toRepo = (row: Row): Repo => ({
   ignoredChecks: parseList(row.ignoredChecksJson),
   qaLabels: parseList(row.qaLabelsJson),
   postMode: row.postMode,
+  linearTeamId: row.linearTeamId,
+  linearLabelIds: parseList(row.linearLabelsJson),
 })
 
 function getRow(ctx: Ctx, id: number) {
@@ -148,5 +150,22 @@ export function setRepoOptions(
 export function setRepoPostMode(ctx: Ctx, id: number, postMode: PostMode | null) {
   getRow(ctx, id)
   ctx.db.update(repos).set({ postMode }).where(eq(repos.id, id)).run()
+  return getRepo(ctx, id)
+}
+
+export function setRepoLinear(
+  ctx: Ctx,
+  id: number,
+  linear: { teamId: string | null; labelIds: string[] },
+) {
+  getRow(ctx, id)
+  ctx.db
+    .update(repos)
+    .set({
+      linearTeamId: linear.teamId,
+      linearLabelsJson: JSON.stringify(linear.teamId ? [...new Set(linear.labelIds)] : []),
+    })
+    .where(eq(repos.id, id))
+    .run()
   return getRepo(ctx, id)
 }

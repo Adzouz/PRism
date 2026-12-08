@@ -16,6 +16,10 @@ import {
   findingPatch,
   gatePatch,
   installedApps,
+  linearIssue,
+  linearIssuePatch,
+  linearStatus,
+  linearTeam,
   notificationSettings,
   openTarget,
   type OpenTarget,
@@ -408,6 +412,42 @@ export const ipcContract = {
   'app:pendingOpen': {
     input: z.void(),
     output: openTarget.nullable(),
+  },
+  'linear:status': {
+    input: z.void(),
+    output: linearStatus,
+  },
+  'linear:connect': {
+    input: z.string().min(1),
+    output: linearStatus,
+  },
+  'linear:disconnect': {
+    input: z.void(),
+    output: linearStatus,
+  },
+  'linear:teams': {
+    input: z.void(),
+    output: z.array(linearTeam),
+  },
+  'linear:draftFromFinding': {
+    input: id,
+    output: linearIssue,
+  },
+  'linear:updateIssue': {
+    input: linearIssuePatch,
+    output: linearIssue,
+  },
+  'linear:createIssue': {
+    input: id,
+    output: linearIssue,
+  },
+  'linear:discardIssue': {
+    input: id,
+    output: z.void(),
+  },
+  'repos:setLinear': {
+    input: z.object({ id, teamId: z.string().nullable(), labelIds: z.array(z.string()) }),
+    output: repo,
   },
 } satisfies Record<IpcChannel, { input: z.ZodType; output: z.ZodType }>
 

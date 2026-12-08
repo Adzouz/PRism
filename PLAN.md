@@ -297,6 +297,7 @@ Tabs:
 - **Address runs:** rebase onto the PR's real base first (stacked PRs included).
 - **Auto-run** (opt-in per repository): a review request that names you starts a Review, or a Re-review when you reviewed before, two runs at a time at most. New commits never start one: the author asks again when it's ready. Team requests stay manual, since a teammate may take them.
 - **Mirador bridge** ([Mirador](https://github.com/Adzouz/Mirador) is a macOS work tracker; optional: offered only when its `mirador` CLI is installed, then switched on per repository, since Mirador tracks a single repository): marks a pull request Reviewing when a review or re-review run starts and Addressing when an address run starts on your pull request, and adds the verdict as a note (GO / GO WITH NITS / NO GO + one reason) when a review is posted. Mirador's own GitHub sync sets every other status.
+- **Linear** (optional, connected in Settings with a personal API key encrypted by `safeStorage`): agents get `prism_linear_issue` (read one issue), `prism_linear_search` (open issues by default) and `prism_draft_issue`. A draft is stored on its run and shown in the Runs tab; the user edits it and clicks Create in Linear, and PRism calls `issueCreate` (with the AI tag) then `attachmentLinkURL` to link the pull request. A finding can be turned into a draft from the Runs or Actions tab. Each repository has a default team and labels.
 - **Notifications:** needs you (answer from the notification), run done or failed, new review request, CI red on my PR. The dock badge shows the Needs-you count: agent questions plus runs ready to post. The menu bar shows the Needs-you list, the cards where it's your turn (not counted) and running agents. macOS asks for permission once per app: onboarding triggers the prompt, and Settings links to System Settings.
 
 ---
@@ -307,7 +308,8 @@ Tabs:
 
 ```
 repos(id, owner, name, local_path, worktree_root, skill_source_id, auto_run, mirador,
-      ignored_checks_json, qa_labels_json, post_mode[submit|draft]?, added_at, last_synced_at, reviews_fetched_at)
+      ignored_checks_json, qa_labels_json, post_mode[submit|draft]?, linear_team_id?, linear_labels_json,
+      added_at, last_synced_at, reviews_fetched_at)
 skill_sources(id, kind[git|local|builtin], name, url_or_path, local_path, manifest_json, identity,
               setup_at, last_synced_at)
 skills(id, source_id?, name, description, mode[copy|link|custom|linked_file], path, content_hash)
@@ -330,6 +332,8 @@ post_gates(run_id, kind[review|address|replies], mode, event, body, commit_messa
            pushed_oid, replies_json, gh_review_id, gh_review_url, posted_body, posted_head_oid,
            confirmed_at, posted_at, skipped_at)
 asks(id, run_id, prompt, schema_json, answer_json, created_at, answered_at)
+linear_issues(id, run_id, finding_id?, title, description, team_id?, priority[none|urgent|high|medium|low],
+              label_ids_json, status[draft|created], linear_id, identifier, url, created_at, issued_at)
 snapshots(repo_id, day, open_prs, open_issues, awaiting_me, my_open, taken_at)
 activity(repo_id, day, opened, merged, closed, open_prs, my_opened, my_merged, fetched_at)
 review_latency(repo_id, pr_node_id, requested_at, reviewed_at)
@@ -381,7 +385,7 @@ Plus:
 | 5 | Re-review ledger: prior-findings pass, delta + range-diff, escalation | Re-review posts only new findings |
 | 6 | Dashboard | Δ% correct on day 2 |
 | 7 | Codex / Gemini / Cursor adapters | Same review runs on each |
-| 8 | macOS polish + release: notifications, badge, menu bar, auto-run, Mirador bridge, notarized DMG + updater | v0.1.0 installs on a teammate's Mac |
+| 8 | macOS polish + release: notifications, badge, menu bar, auto-run, Mirador bridge, Linear, notarized DMG + updater | v0.1.0 installs on a teammate's Mac |
 
 ---
 

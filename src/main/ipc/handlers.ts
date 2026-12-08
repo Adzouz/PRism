@@ -49,6 +49,7 @@ import {
 import type { BoardChannel } from './board-handlers'
 import type { GateChannel } from './gate-handlers'
 import type { RunChannel } from './run-handlers'
+import type { LinearChannel } from './linear-handlers'
 import type { registerIpc } from './register'
 
 type Handlers = Parameters<typeof registerIpc>[0]
@@ -87,6 +88,7 @@ export function onboardingHandlers(
   | BoardChannel
   | RunChannel
   | GateChannel
+  | LinearChannel
 > {
   return {
     'dialog:pickFolder': ({ title, defaultPath }) =>

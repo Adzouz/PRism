@@ -7,6 +7,8 @@ import type {
   FindingPatch,
   GatePatch,
   InstalledApps,
+  LinearIssuePatch,
+  LinearStatus,
   NotificationSettings,
   PostGate,
   PostMode,
@@ -70,6 +72,8 @@ export const keys = {
   dashboard: (repoId: number | null) => ['dashboard', repoId] as const,
   notifications: ['settings', 'notifications'] as const,
   mirador: ['mirador'] as const,
+  linear: ['linear'] as const,
+  linearTeams: ['linear', 'teams'] as const,
 }
 
 export const useGithubStatus = () =>
@@ -449,5 +453,56 @@ export const useOpenNotificationSettings = () =>
 
 export const useMiradorStatus = () =>
   useQuery({ queryKey: keys.mirador, queryFn: () => invoke('mirador:status') })
+
+export const useLinearStatus = () =>
+  useQuery({ queryKey: keys.linear, queryFn: () => invoke('linear:status') })
+
+export const useLinearTeams = (enabled = true) =>
+  useQuery({
+    queryKey: keys.linearTeams,
+    queryFn: () => invoke('linear:teams'),
+    enabled,
+    staleTime: 5 * 60_000,
+  })
+
+function useLinearAccount<I>(fn: (input: I) => Promise<LinearStatus>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (status) => {
+      client.setQueryData(keys.linear, status)
+      client.removeQueries({ queryKey: keys.linearTeams })
+    },
+  })
+}
+
+export const useConnectLinear = () =>
+  useLinearAccount((key: string) => invoke('linear:connect', key))
+
+export const useDisconnectLinear = () => useLinearAccount(() => invoke('linear:disconnect'))
+
+export function useSetRepoLinear() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { id: number; teamId: string | null; labelIds: string[] }) =>
+      invoke('repos:setLinear', input),
+    onSuccess: (repo) =>
+      client.setQueryData<Repo[]>(keys.repos, (list) =>
+        list?.map((item) => (item.id === repo.id ? repo : item)),
+      ),
+  })
+}
+
+export const useDraftFromFinding = () =>
+  useMutation({ mutationFn: (findingId: number) => invoke('linear:draftFromFinding', findingId) })
+
+export const useUpdateIssue = () =>
+  useMutation({ mutationFn: (patch: LinearIssuePatch) => invoke('linear:updateIssue', patch) })
+
+export const useCreateIssue = () =>
+  useMutation({ mutationFn: (issueId: number) => invoke('linear:createIssue', issueId) })
+
+export const useDiscardIssue = () =>
+  useMutation({ mutationFn: (issueId: number) => invoke('linear:discardIssue', issueId) })
 
 export { runStageFor } from '@shared/domain'

@@ -83,6 +83,15 @@ export const ipcChannels = [
   'notifications:openSettings',
   'mirador:status',
   'app:pendingOpen',
+  'linear:status',
+  'linear:connect',
+  'linear:disconnect',
+  'linear:teams',
+  'linear:draftFromFinding',
+  'linear:updateIssue',
+  'linear:createIssue',
+  'linear:discardIssue',
+  'repos:setLinear',
 ] as const
 
 export type IpcChannel = (typeof ipcChannels)[number]

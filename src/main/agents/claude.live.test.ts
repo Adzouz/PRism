@@ -39,6 +39,9 @@ function tools() {
     reportChanges: () => 'ok',
     reportQa: () => 'ok',
     draftReplies: () => 'ok',
+    draftIssue: async () => 'ok',
+    readLinearIssue: async () => 'ok',
+    searchLinear: async () => 'ok',
     askUser: ({ question }) => {
       state.asked.push(question)
       return 'Question sent to the user. End your turn now.'

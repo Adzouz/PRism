@@ -31,6 +31,7 @@ import type { SessionTotals } from '../agents/types'
 import { agentUsage, asks, findings, postGates, prs, runEvents, runs } from '../db/schema'
 import { titleKey } from './anchors'
 import type { Ctx } from './context'
+import { issuesByRun } from './linear'
 import { reviewDirection, type LoopFacts } from './pr-stage'
 
 type RunRow = typeof runs.$inferSelect
@@ -132,17 +133,17 @@ function gatesFor(ctx: Ctx, runIds: number[]) {
 }
 
 function toRuns(ctx: Ctx, rows: RunRow[]) {
-  const gates = gatesFor(
-    ctx,
-    rows.map((row) => row.id),
-  )
-  return rows.map((row) => toRun(ctx, row, gates.get(row.id) ?? null))
+  const ids = rows.map((row) => row.id)
+  const gates = gatesFor(ctx, ids)
+  const issues = issuesByRun(ctx, ids)
+  return rows.map((row) => toRun(ctx, row, gates.get(row.id) ?? null, issues.get(row.id) ?? []))
 }
 
 function toRun(
   ctx: Ctx,
   row: RunRow,
   gate: RunGate = gatesFor(ctx, [row.id]).get(row.id) ?? null,
+  issues: Run['issues'] = issuesByRun(ctx, [row.id]).get(row.id) ?? [],
 ): Run {
   return {
     id: row.id,
@@ -172,6 +173,7 @@ function toRun(
     error: row.error,
     ask: row.status === 'needs_you' ? pendingAsk(ctx, row.id) : null,
     gate,
+    issues,
   }
 }
 

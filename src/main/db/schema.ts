@@ -41,6 +41,8 @@ export const repos = sqliteTable(
     ignoredChecksJson: text('ignored_checks_json').notNull().default('[]'),
     qaLabelsJson: text('qa_labels_json').notNull().default('[]'),
     postMode: text('post_mode', { enum: ['submit', 'draft'] }),
+    linearTeamId: text('linear_team_id'),
+    linearLabelsJson: text('linear_labels_json').notNull().default('[]'),
     addedAt: integer('added_at').notNull(),
     lastSyncedAt: integer('last_synced_at'),
     reviewsFetchedAt: integer('reviews_fetched_at'),
@@ -314,6 +316,33 @@ export const asks = sqliteTable(
     answeredAt: integer('answered_at'),
   },
   (t) => [index('asks_run').on(t.runId)],
+)
+
+export const linearIssues = sqliteTable(
+  'linear_issues',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    runId: integer('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    findingId: integer('finding_id').references(() => findings.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    teamId: text('team_id'),
+    priority: text('priority', { enum: ['none', 'urgent', 'high', 'medium', 'low'] })
+      .notNull()
+      .default('none'),
+    labelIdsJson: text('label_ids_json').notNull().default('[]'),
+    status: text('status', { enum: ['draft', 'created'] })
+      .notNull()
+      .default('draft'),
+    linearId: text('linear_id'),
+    identifier: text('identifier'),
+    url: text('url'),
+    createdAt: integer('created_at').notNull(),
+    issuedAt: integer('issued_at'),
+  },
+  (t) => [index('linear_issues_run').on(t.runId), index('linear_issues_finding').on(t.findingId)],
 )
 
 export const postGates = sqliteTable('post_gates', {

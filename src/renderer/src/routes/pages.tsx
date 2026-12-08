@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ArchiveList } from '@/features/board/archive'
 import { DashboardOverview } from '@/features/dashboard/dashboard'
+import { LinearSettings, RepoLinear } from '@/features/linear/settings'
 import { Board } from '@/features/board/board'
 import { SyncIndicator } from '@/features/board/sync-indicator'
 import { RunsList } from '@/features/runs/runs-list'
@@ -366,6 +367,7 @@ export function SettingsPage() {
                 {expanded && (
                   <div className="space-y-4 border-t p-4">
                     <RepoPostMode repo={repo} />
+                    <RepoLinear repo={repo} />
                     <RepoSetup repo={repo} />
                   </div>
                 )}
@@ -385,6 +387,9 @@ export function SettingsPage() {
       </Section>
       <Section title="Posting">
         <PostingOptions />
+      </Section>
+      <Section title="Linear">
+        <LinearSettings />
       </Section>
       <Section title="Notifications">
         <NotificationOptions />

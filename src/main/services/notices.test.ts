@@ -110,6 +110,7 @@ function makeRun(overrides: Partial<Run> = {}): Run {
     error: null,
     ask: null,
     gate: null,
+    issues: [],
     ...overrides,
   }
 }
