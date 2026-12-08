@@ -467,6 +467,36 @@ describe('create', () => {
     expect(getRun(ctx, runId).issues).toHaveLength(1)
   })
 
+  it('keeps an agent re-draft apart from a draft being created', async () => {
+    let finish: ((value: unknown) => void) | undefined
+    const { ctx, linear, runId, setRepo } = setup({
+      handlers: {
+        PrismIssueCreate: () =>
+          new Promise((done) => {
+            finish = done
+          }).then(() => ({
+            issueCreate: { success: true, issue: { id: 'i', identifier: 'ENG-9', url: 'u' } },
+          })),
+        PrismIssueLink: () => ({ attachmentLinkURL: { success: true } }),
+      },
+    })
+    setRepo('team-eng')
+    const { issue: draft } = await linear.draft(runId, { title: 'T', description: 'first' })
+    const pending = linear.create(draft.id)
+    await vi.waitFor(() => expect(finish).toBeDefined())
+    const again = await linear.draft(runId, { title: 'T', description: 'second' })
+    expect(again.replaced).toBe(false)
+    expect(again.issue.id).not.toBe(draft.id)
+    finish!(null)
+    await expect(pending).resolves.toMatchObject({ identifier: 'ENG-9', description: 'first' })
+    const issues = getRun(ctx, runId).issues
+    expect(issues).toHaveLength(2)
+    expect(issues.find((item) => item.id === again.issue.id)).toMatchObject({
+      status: 'draft',
+      description: 'second',
+    })
+  })
+
   it('keeps the created issue when linking the pull request fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { linear, runId, setRepo } = setup({

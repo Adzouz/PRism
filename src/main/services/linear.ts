@@ -464,7 +464,10 @@ export function createLinear(deps: {
         .all()
         .find(
           (row) =>
-            row.status === 'draft' && row.findingId === null && same(row.title, values.title),
+            row.status === 'draft' &&
+            row.findingId === null &&
+            !creating.has(row.id) &&
+            same(row.title, values.title),
         )
       const row = existing
         ? ctx.db
