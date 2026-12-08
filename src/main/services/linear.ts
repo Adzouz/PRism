@@ -9,6 +9,7 @@ import {
   type LinearStatus,
   type LinearTeam,
 } from '@shared/domain'
+import { redactText } from '../agents/redact'
 import { getSetting, setSetting } from '../db/settings'
 import { findings, linearIssues, prs, repos, runs, settings } from '../db/schema'
 import type { Ctx } from './context'
@@ -140,11 +141,36 @@ const searchQuery = `
 `
 
 const teamsQuery = `
-  query PrismTeams {
-    teams(first: 100) { nodes { id key name } }
-    issueLabels(first: 250) { nodes { id name color isGroup team { id } } }
+  query PrismTeams($after: String) {
+    page: teams(first: 100, after: $after) {
+      nodes { id key name }
+      pageInfo { hasNextPage endCursor }
+    }
   }
 `
+
+const labelsQuery = `
+  query PrismLabels($after: String) {
+    page: issueLabels(first: 250, after: $after) {
+      nodes { id name color isGroup team { id } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`
+
+const maxPages = 40
+
+type Page<T> = {
+  page: { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
+}
+
+type LabelNode = {
+  id: string
+  name: string
+  color: string
+  isGroup: boolean
+  team: { id: string } | null
+}
 
 const createMutation = `
   mutation PrismIssueCreate($input: IssueCreateInput!) {
@@ -222,6 +248,18 @@ export function createLinear(deps: {
   const api = <T>(query: string, variables?: Record<string, unknown>) =>
     request<T>(apiKey(), query, variables)
 
+  async function all<T>(query: string) {
+    const nodes: T[] = []
+    let after: string | null = null
+    for (let index = 0; index < maxPages; index++) {
+      const { page }: Page<T> = await api<Page<T>>(query, { after })
+      nodes.push(...page.nodes)
+      if (!page.pageInfo.hasNextPage || !page.pageInfo.endCursor) break
+      after = page.pageInfo.endCursor
+    }
+    return nodes
+  }
+
   function status(): LinearStatus {
     const value = stored()
     return {
@@ -234,20 +272,12 @@ export function createLinear(deps: {
 
   async function teams(): Promise<LinearTeam[]> {
     if (teamsCache && Date.now() - teamsCache.at < teamsTtl) return teamsCache.teams
-    const data = await api<{
-      teams: { nodes: { id: string; key: string; name: string }[] }
-      issueLabels: {
-        nodes: {
-          id: string
-          name: string
-          color: string
-          isGroup: boolean
-          team: { id: string } | null
-        }[]
-      }
-    }>(teamsQuery)
-    const labels = data.issueLabels.nodes.filter((label) => !label.isGroup)
-    const list = data.teams.nodes
+    const [teamNodes, labelNodes] = await Promise.all([
+      all<{ id: string; key: string; name: string }>(teamsQuery),
+      all<LabelNode>(labelsQuery),
+    ])
+    const labels = labelNodes.filter((label) => !label.isGroup)
+    const list = teamNodes
       .map((team) => ({
         ...team,
         labels: labels
@@ -287,6 +317,11 @@ export function createLinear(deps: {
       throw new Error(`${row.identifier ?? 'This issue'} is already in Linear.`)
     }
     return row
+  }
+
+  function idleDraftRow(id: number) {
+    if (creating.has(id)) throw new Error('This issue is being created in Linear.')
+    return draftRow(id)
   }
 
   return {
@@ -416,8 +451,8 @@ export function createLinear(deps: {
         )
       }
       const values = {
-        title: input.title.trim(),
-        description: input.description.trim(),
+        title: redactText(input.title).trim(),
+        description: redactText(input.description).trim(),
         teamId: team?.id ?? (list ? null : repo.linearTeamId),
         priority: input.priority ?? 'none',
         labelIdsJson: JSON.stringify([...labelIds]),
@@ -486,7 +521,7 @@ export function createLinear(deps: {
     },
 
     update(patch: LinearIssuePatch) {
-      const row = draftRow(patch.id)
+      const row = idleDraftRow(patch.id)
       if (patch.title !== undefined && !patch.title.trim()) throw new Error('Add a title.')
       const set: Partial<IssueRow> = {}
       if (patch.title !== undefined) set.title = patch.title.trim()
@@ -506,7 +541,7 @@ export function createLinear(deps: {
     },
 
     discard(id: number) {
-      const row = draftRow(id)
+      const row = idleDraftRow(id)
       ctx.db.delete(linearIssues).where(eq(linearIssues.id, id)).run()
       changed(row.runId)
     },
@@ -552,6 +587,11 @@ export function createLinear(deps: {
           .where(eq(linearIssues.id, id))
           .returning()
           .get()
+        if (!created) {
+          throw new Error(
+            `${issueCreate.issue.identifier} was created in Linear, but its draft is gone from PRism: ${issueCreate.issue.url}`,
+          )
+        }
         changed(row.runId)
         const { pr, repo } = contextOf(row.runId)
         await api(linkMutation, {

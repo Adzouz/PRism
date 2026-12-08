@@ -28,7 +28,16 @@ import {
 } from '@shared/domain'
 import { redact, redactText } from '../agents/redact'
 import type { SessionTotals } from '../agents/types'
-import { agentUsage, asks, findings, postGates, prs, runEvents, runs } from '../db/schema'
+import {
+  agentUsage,
+  asks,
+  findings,
+  linearIssues,
+  postGates,
+  prs,
+  runEvents,
+  runs,
+} from '../db/schema'
 import { titleKey } from './anchors'
 import type { Ctx } from './context'
 import { issuesByRun } from './linear'
@@ -338,9 +347,17 @@ export function saveReview(
 ): Run {
   const row = getRunRow(ctx, runId)
   ctx.db.transaction((tx) => {
+    const linked = tx
+      .select({ issueId: linearIssues.id, path: findings.anchorPath, title: findings.title })
+      .from(linearIssues)
+      .innerJoin(findings, eq(findings.id, linearIssues.findingId))
+      .where(eq(findings.runId, runId))
+      .all()
     tx.delete(findings).where(eq(findings.runId, runId)).run()
     for (const item of items) {
-      tx.insert(findings)
+      const title = redactText(item.title)
+      const findingId = tx
+        .insert(findings)
         .values({
           prId: row.prId,
           runId,
@@ -349,13 +366,22 @@ export function saveReview(
           side: item.side,
           severity: item.severity,
           nitDecision: item.nitDecision ?? null,
-          title: redactText(item.title),
+          title,
           body: redactText(item.body),
           suggestion: item.suggestion === undefined ? null : redactText(item.suggestion),
           priorFindingId: item.priorFindingId ?? null,
           hunkHash: item.hunkHash ?? null,
         })
+        .returning({ id: findings.id })
+        .get().id
+      const key = titleKey(item.path, title)
+      const issue = linked.findIndex((link) => titleKey(link.path, link.title) === key)
+      if (issue === -1) continue
+      tx.update(linearIssues)
+        .set({ findingId })
+        .where(eq(linearIssues.id, linked[issue]!.issueId))
         .run()
+      linked.splice(issue, 1)
     }
     tx.update(runs)
       .set({ reportJson: JSON.stringify(redact(report)) })

@@ -28,12 +28,15 @@ function useSynced(value: string) {
   return [draft, setDraft] as const
 }
 
-function TitleField({ value, onSave }: { value: string; onSave: (value: string) => void }) {
+type FieldProps = { value: string; disabled: boolean; onSave: (value: string) => void }
+
+function TitleField({ value, disabled, onSave }: FieldProps) {
   const [draft, setDraft] = useSynced(value)
   return (
     <Input
       aria-label="Issue title"
       value={draft}
+      disabled={disabled}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => {
         if (!draft.trim()) setDraft(value)
@@ -44,12 +47,13 @@ function TitleField({ value, onSave }: { value: string; onSave: (value: string) 
   )
 }
 
-function DescriptionField({ value, onSave }: { value: string; onSave: (value: string) => void }) {
+function DescriptionField({ value, disabled, onSave }: FieldProps) {
   const [draft, setDraft] = useSynced(value)
   return (
     <Textarea
       aria-label="Issue description"
       value={draft}
+      disabled={disabled}
       rows={5}
       placeholder="Description in Markdown"
       onChange={(event) => setDraft(event.target.value)}
@@ -125,8 +129,12 @@ export function LinearIssueCard({ issue }: { issue: LinearIssue }) {
           <Loader2 className="size-4 animate-spin text-muted-foreground" />
         )}
       </div>
-      <TitleField value={issue.title} onSave={(title) => save({ title })} />
-      <DescriptionField value={issue.description} onSave={(description) => save({ description })} />
+      <TitleField value={issue.title} disabled={busy} onSave={(title) => save({ title })} />
+      <DescriptionField
+        value={issue.description}
+        disabled={busy}
+        onSave={(description) => save({ description })}
+      />
       {status && !connected && (
         <p className="text-sm text-muted-foreground">
           Connect Linear in{' '}

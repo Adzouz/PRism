@@ -14,22 +14,21 @@ const migrations = resolve(__dirname, '../../../drizzle')
 
 type Handler = (variables: Record<string, unknown>) => unknown
 
-const teamsData = {
-  teams: {
-    nodes: [
-      { id: 'team-eng', key: 'ENG', name: 'Engineering' },
-      { id: 'team-ops', key: 'OPS', name: 'Operations' },
-    ],
-  },
-  issueLabels: {
-    nodes: [
-      { id: 'label-bug', name: 'Bug', color: '#f00', isGroup: false, team: null },
-      { id: 'label-group', name: 'Area', color: '#0f0', isGroup: true, team: null },
-      { id: 'label-api', name: 'API', color: '#00f', isGroup: false, team: { id: 'team-eng' } },
-      { id: 'label-infra', name: 'Infra', color: '#ff0', isGroup: false, team: { id: 'team-ops' } },
-    ],
-  },
-}
+const teamNodes = [
+  { id: 'team-eng', key: 'ENG', name: 'Engineering' },
+  { id: 'team-ops', key: 'OPS', name: 'Operations' },
+]
+
+const labelNodes = [
+  { id: 'label-bug', name: 'Bug', color: '#f00', isGroup: false, team: null },
+  { id: 'label-group', name: 'Area', color: '#0f0', isGroup: true, team: null },
+  { id: 'label-api', name: 'API', color: '#00f', isGroup: false, team: { id: 'team-eng' } },
+  { id: 'label-infra', name: 'Infra', color: '#ff0', isGroup: false, team: { id: 'team-ops' } },
+]
+
+const onePage = (nodes: unknown[]) => ({
+  page: { nodes, pageInfo: { hasNextPage: false, endCursor: null } },
+})
 
 function setup(
   options: { handlers?: Record<string, Handler>; available?: boolean; connected?: boolean } = {},
@@ -87,7 +86,8 @@ function setup(
   const calls: { op: string; variables: Record<string, unknown>; auth: string | undefined }[] = []
   const handlers: Record<string, Handler> = {
     PrismViewer: () => ({ viewer: { name: 'Octo Cat', organization: { name: 'Acme' } } }),
-    PrismTeams: () => teamsData,
+    PrismTeams: () => onePage(teamNodes),
+    PrismLabels: () => onePage(labelNodes),
     ...options.handlers,
   }
   const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
@@ -101,7 +101,7 @@ function setup(
     const handler = handlers[op]
     if (!handler)
       return Response.json({ errors: [{ message: `Unexpected ${op}` }] }, { status: 400 })
-    const result = handler(body.variables)
+    const result = await handler(body.variables)
     return result instanceof Response ? result : Response.json({ data: result })
   })
   const secrets: Secrets = {
@@ -215,6 +215,31 @@ describe('teams', () => {
     await linear.teams()
     expect(calls.filter((call) => call.op === 'PrismTeams')).toHaveLength(1)
   })
+
+  it('reads every page of teams and labels', async () => {
+    const page = (nodes: unknown[], endCursor: string | null) => ({
+      page: { nodes, pageInfo: { hasNextPage: endCursor !== null, endCursor } },
+    })
+    const { linear, calls } = setup({
+      handlers: {
+        PrismTeams: ({ after }) =>
+          after === 't1' ? page([teamNodes[1]], null) : page([teamNodes[0]], 't1'),
+        PrismLabels: ({ after }) =>
+          after === 'l1' ? page(labelNodes.slice(2), null) : page(labelNodes.slice(0, 2), 'l1'),
+      },
+    })
+    const teams = await linear.teams()
+    expect(teams.map((team) => [team.key, team.labels.map((label) => label.name)])).toEqual([
+      ['ENG', ['API', 'Bug']],
+      ['OPS', ['Bug', 'Infra']],
+    ])
+    expect(calls.map((call) => [call.op, call.variables.after]).sort()).toEqual([
+      ['PrismLabels', null],
+      ['PrismLabels', 'l1'],
+      ['PrismTeams', null],
+      ['PrismTeams', 't1'],
+    ])
+  })
 })
 
 describe('agent drafts', () => {
@@ -266,6 +291,18 @@ describe('agent drafts', () => {
     expect(getRun(ctx, runId).issues.map((item) => item.description)).toEqual(['Two'])
   })
 
+  it('redacts secrets the agent put in the draft', async () => {
+    const { linear, runId } = setup()
+    const token = `ghp_${'a'.repeat(36)}`
+    const key = `lin_api_${'b'.repeat(40)}`
+    const { issue } = await linear.draft(runId, {
+      title: `Leaked ${token}`,
+      description: `The config has ${key} in it.`,
+    })
+    expect(issue.title).toBe('Leaked [redacted]')
+    expect(issue.description).toBe('The config has [redacted] in it.')
+  })
+
   it('keeps the draft when Linear is not connected and tells the agent', async () => {
     const { linear, runId, calls, setRepo } = setup({ connected: false })
     setRepo('team-eng')
@@ -309,6 +346,51 @@ describe('drafts from findings', () => {
     )
     expect(linear.draftFromFinding(findingId).id).toBe(issue.id)
     expect(getRun(ctx, runId).issues).toHaveLength(1)
+  })
+
+  it('keeps drafts and created issues when the agent reports its findings again', async () => {
+    const { ctx, linear, runId, setRepo } = setup({
+      handlers: {
+        PrismIssueCreate: () => ({
+          issueCreate: { success: true, issue: { id: 'i', identifier: 'ENG-45', url: 'u' } },
+        }),
+        PrismIssueLink: () => ({ attachmentLinkURL: { success: true } }),
+      },
+    })
+    setRepo('team-eng')
+    const report = { verdict: 'comment' as const, summary: 'ok', dimensions: [] }
+    const finding = (title: string, path = 'src/retry.ts') => ({
+      path,
+      line: 12,
+      side: 'RIGHT' as const,
+      severity: 'nit' as const,
+      title,
+      body: 'Body.',
+    })
+    saveReview(ctx, runId, report, [finding('Name the constant'), finding('Log the retry')])
+    const [first, second] = ctx.db.select().from(findings).all()
+    const created = await linear.create(linear.draftFromFinding(first!.id).id)
+    const drafted = linear.update({
+      id: linear.draftFromFinding(second!.id).id,
+      title: 'Edited title',
+    })
+
+    saveReview(ctx, runId, report, [finding(' name  the Constant ')])
+
+    const relinked = ctx.db.select().from(findings).get()!
+    const issues = getRun(ctx, runId).issues
+    expect(issues).toHaveLength(2)
+    expect(issues.find((item) => item.id === created.id)).toMatchObject({
+      status: 'created',
+      identifier: 'ENG-45',
+      findingId: relinked.id,
+    })
+    expect(issues.find((item) => item.id === drafted.id)).toMatchObject({
+      status: 'draft',
+      title: 'Edited title',
+      findingId: null,
+    })
+    expect(linear.draftFromFinding(relinked.id).id).toBe(created.id)
   })
 })
 
@@ -359,6 +441,30 @@ describe('create', () => {
     )
     expect(() => linear.discard(draft.id)).toThrow('already in Linear')
     await expect(linear.create(draft.id)).rejects.toThrow('already in Linear')
+  })
+
+  it('refuses edits and discard while the issue is being created', async () => {
+    let finish: ((value: unknown) => void) | undefined
+    const { ctx, linear, runId, setRepo } = setup({
+      handlers: {
+        PrismIssueCreate: () =>
+          new Promise((done) => {
+            finish = done
+          }).then(() => ({
+            issueCreate: { success: true, issue: { id: 'i', identifier: 'ENG-9', url: 'u' } },
+          })),
+        PrismIssueLink: () => ({ attachmentLinkURL: { success: true } }),
+      },
+    })
+    setRepo('team-eng')
+    const { issue: draft } = await linear.draft(runId, { title: 'T', description: '' })
+    const pending = linear.create(draft.id)
+    await vi.waitFor(() => expect(finish).toBeDefined())
+    expect(() => linear.update({ id: draft.id, title: 'New' })).toThrow('being created')
+    expect(() => linear.discard(draft.id)).toThrow('being created')
+    finish!(null)
+    await expect(pending).resolves.toMatchObject({ identifier: 'ENG-9', title: 'T' })
+    expect(getRun(ctx, runId).issues).toHaveLength(1)
   })
 
   it('keeps the created issue when linking the pull request fails', async () => {

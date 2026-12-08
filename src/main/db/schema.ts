@@ -325,7 +325,7 @@ export const linearIssues = sqliteTable(
     runId: integer('run_id')
       .notNull()
       .references(() => runs.id, { onDelete: 'cascade' }),
-    findingId: integer('finding_id').references(() => findings.id, { onDelete: 'cascade' }),
+    findingId: integer('finding_id').references(() => findings.id, { onDelete: 'set null' }),
     title: text('title').notNull(),
     description: text('description').notNull(),
     teamId: text('team_id'),
