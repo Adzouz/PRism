@@ -118,6 +118,8 @@ export const repo = z.object({
   ignoredChecks: z.array(z.string()),
   qaLabels: z.array(z.string()),
   postMode: postMode.nullable(),
+  linearTeamId: z.string().nullable(),
+  linearLabelIds: z.array(z.string()),
 })
 export type Repo = z.infer<typeof repo>
 
@@ -426,6 +428,73 @@ export const findingPatch = z.object({
 })
 export type FindingPatch = z.infer<typeof findingPatch>
 
+export const linearPriorities = ['none', 'urgent', 'high', 'medium', 'low'] as const
+export const linearPriority = z.enum(linearPriorities)
+export type LinearPriority = z.infer<typeof linearPriority>
+
+export const linearPriorityLabels: Record<LinearPriority, string> = {
+  none: 'No priority',
+  urgent: 'Urgent',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+}
+
+export const linearLabel = z.object({ id: z.string(), name: z.string(), color: z.string() })
+export type LinearLabel = z.infer<typeof linearLabel>
+
+export const linearTeam = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  labels: z.array(linearLabel),
+})
+export type LinearTeam = z.infer<typeof linearTeam>
+
+export const linearStatus = z.object({
+  connected: z.boolean(),
+  user: z.string().nullable(),
+  workspace: z.string().nullable(),
+  canStoreKey: z.boolean(),
+})
+export type LinearStatus = z.infer<typeof linearStatus>
+
+export const draftedIssue = z.object({
+  title: z.string().trim().min(1).max(255),
+  description: z.string(),
+  team: z.string().optional(),
+  priority: linearPriority.optional(),
+  labels: z.array(z.string()).optional(),
+})
+export type DraftedIssue = z.infer<typeof draftedIssue>
+
+export const linearIssue = z.object({
+  id: z.number(),
+  runId: z.number(),
+  findingId: z.number().nullable(),
+  title: z.string(),
+  description: z.string(),
+  teamId: z.string().nullable(),
+  priority: linearPriority,
+  labelIds: z.array(z.string()),
+  status: z.enum(['draft', 'created']),
+  identifier: z.string().nullable(),
+  url: z.string().nullable(),
+  createdAt: z.number(),
+  issuedAt: z.number().nullable(),
+})
+export type LinearIssue = z.infer<typeof linearIssue>
+
+export const linearIssuePatch = z.object({
+  id: z.number().int().positive(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  teamId: z.string().nullable().optional(),
+  priority: linearPriority.optional(),
+  labelIds: z.array(z.string()).optional(),
+})
+export type LinearIssuePatch = z.infer<typeof linearIssuePatch>
+
 export const run = z.object({
   id: z.number(),
   prId: z.number(),
@@ -462,6 +531,7 @@ export const run = z.object({
       mode: postMode.nullable(),
     })
     .nullable(),
+  issues: z.array(linearIssue),
 })
 export type Run = z.infer<typeof run>
 

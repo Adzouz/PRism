@@ -54,7 +54,15 @@ import { age, stageLabel, useBoardStore, useNow } from '../board/model'
 import { NextStepButton } from '../board/next-step'
 import { Loading, Markdown, qaLabel, qaTone, verdictLabel } from '../runs/parts'
 import { gateRuns, outcomeOf } from './steps'
-import { Heading, severityOrder, severityTone, ThreadContext } from '../runs/runs-panel'
+import { NewIssueButton } from '../linear/issue-card'
+import {
+  FindingIssue,
+  Heading,
+  issueFor,
+  severityOrder,
+  severityTone,
+  ThreadContext,
+} from '../runs/runs-panel'
 
 type Verdict = PostGate['event']
 
@@ -208,7 +216,7 @@ function Checklist({ gate }: { gate: PostGate }) {
   )
 }
 
-function FindingRow({ finding, gate }: { finding: Finding; gate: PostGate }) {
+function FindingRow({ finding, gate, run }: { finding: Finding; gate: PostGate; run: Run }) {
   const [editing, setEditing] = useState(false)
   const update = useUpdateFinding(gate.runId)
   const original = findingComment(finding)
@@ -235,6 +243,7 @@ function FindingRow({ finding, gate }: { finding: Finding; gate: PostGate }) {
           </div>
           {!editing && <Markdown text={text} />}
         </div>
+        {!issueFor(run, finding.id) && <NewIssueButton findingId={finding.id} />}
         {!locked && (
           <Button
             size="icon"
@@ -270,6 +279,7 @@ function FindingRow({ finding, gate }: { finding: Finding; gate: PostGate }) {
           )}
         </div>
       )}
+      <FindingIssue run={run} findingId={finding.id} />
       <ErrorText error={update.error} />
     </li>
   )
@@ -350,7 +360,7 @@ function ReviewSection({ gate, run }: { gate: PostGate; run: Run }) {
         ) : (
           <ul className="space-y-2">
             {sorted.map((finding) => (
-              <FindingRow key={finding.id} finding={finding} gate={gate} />
+              <FindingRow key={finding.id} finding={finding} gate={gate} run={run} />
             ))}
           </ul>
         )}

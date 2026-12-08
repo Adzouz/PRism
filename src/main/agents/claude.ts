@@ -9,7 +9,9 @@ import { z } from 'zod'
 import {
   changesReport,
   dimensionScan,
+  draftedIssue,
   draftReply,
+  linearPriority,
   findingStatus,
   qaResult,
   reportedFinding,
@@ -91,6 +93,44 @@ export function prismServer(sdk: Sdk, tools: PrismTools) {
         'Address and draft-replies runs: draft a reply per review thread. PRism shows them to the user, who decides what to post.',
         { replies: z.array(draftReply) },
         async ({ replies }) => guarded(() => tools.draftReplies(replies)),
+      ),
+      sdk.tool(
+        'prism_draft_issue',
+        'Draft a Linear issue: a follow-up, or a problem outside this pull request. PRism shows the draft; the user edits it and creates it in Linear. A second call with the same title replaces that draft.',
+        {
+          title: z.string().min(1).max(255),
+          description: z
+            .string()
+            .describe(
+              'Markdown: what is wrong or missing, where (files, lines) and why it matters. PRism links the pull request.',
+            ),
+          team: z
+            .string()
+            .optional()
+            .describe("Team key or name, e.g. ENG. Defaults to the repository's team in PRism."),
+          priority: linearPriority.optional(),
+          labels: z.array(z.string()).optional().describe('Label names'),
+        },
+        async (input) => guarded(() => tools.draftIssue(draftedIssue.parse(input))),
+      ),
+      sdk.tool(
+        'prism_linear_issue',
+        'Read a Linear issue: title, state, description and the latest comments.',
+        {
+          id: z.string().min(1).describe('An identifier like ENG-123, or the issue URL'),
+        },
+        async ({ id }) => guarded(() => tools.readLinearIssue(id)),
+      ),
+      sdk.tool(
+        'prism_linear_search',
+        'Search Linear issues by text, open ones only unless includeClosed is set. Use it before drafting an issue to avoid duplicates.',
+        {
+          query: z.string().min(1).max(1024),
+          team: z.string().optional().describe('Team key or name'),
+          includeClosed: z.boolean().optional(),
+          limit: z.number().int().min(1).max(25).optional(),
+        },
+        async (input) => guarded(() => tools.searchLinear(input)),
       ),
       sdk.tool(
         'prism_ask_user',

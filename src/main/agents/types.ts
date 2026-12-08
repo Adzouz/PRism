@@ -1,11 +1,13 @@
 import type {
   ChangesReport,
+  DraftedIssue,
   DraftReply,
   Finding,
   QaReport,
   ReviewReport,
   Stage,
 } from '@shared/domain'
+import type { LinearSearch } from '../services/linear'
 import type { NewFinding } from '../services/runs'
 import type { ShellContext } from './guard'
 
@@ -15,6 +17,9 @@ export type PrismTools = {
   reportChanges: (changes: ChangesReport) => string
   reportQa: (report: QaReport) => string
   draftReplies: (replies: DraftReply[]) => string
+  draftIssue: (issue: DraftedIssue) => Promise<string>
+  readLinearIssue: (id: string) => Promise<string>
+  searchLinear: (input: LinearSearch) => Promise<string>
   askUser: (input: { question: string; options?: string[]; placeholder?: string }) => string
   progress: (label: string) => string
   isWaiting: () => boolean

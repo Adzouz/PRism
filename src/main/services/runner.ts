@@ -34,6 +34,7 @@ import { computeDelta, describeDelta, mergeConflicts, type Delta } from './delta
 import { isCommentable, parseUnifiedDiff, type DiffMap } from './diff'
 import type { GithubApi } from './gh-api'
 import { effectiveBindings, findSkill, readSkillContent, skillDirOf } from './library'
+import type { LinearService } from './linear'
 import { mergeInProgress, startBaseMerge, type BaseMerge } from './merge'
 import { prThreads } from './prs'
 import { getRepo } from './repos'
@@ -91,6 +92,7 @@ export type RunnerDeps = {
     shellError?: string | null
   }>
   prepare?: typeof prepareWorktree
+  linear?: Pick<LinearService, 'draft' | 'getIssue' | 'search'>
   startMerge?: typeof startBaseMerge
   merging?: typeof mergeInProgress
 }
@@ -270,6 +272,11 @@ export function createRunner(deps: RunnerDeps) {
       .where(eq(postGates.runId, runId))
       .get()?.postedAt != null
 
+  const linear = () => {
+    if (!deps.linear) throw new Error('Linear is not available in PRism right now.')
+    return deps.linear
+  }
+
   function prismTools(runId: number): PrismTools {
     const prId = getRunRow(ctx, runId).prId
     return {
@@ -356,6 +363,15 @@ export function createRunner(deps: RunnerDeps) {
         emit.run(saveReplies(ctx, runId, replies))
         return `Saved ${replies.length} draft repl${replies.length === 1 ? 'y' : 'ies'}. The user decides what to post.`
       },
+      draftIssue: async (input) => {
+        const { issue, replaced, notes } = await linear().draft(runId, input)
+        return [
+          `${replaced ? 'Updated' : 'Saved'} the Linear issue draft "${issue.title}". The user reviews it and creates it in Linear from PRism.`,
+          ...notes,
+        ].join(' ')
+      },
+      readLinearIssue: (id) => linear().getIssue(id),
+      searchLinear: (input) => linear().search(input),
       askUser: (input) => {
         if (pendingAsk(ctx, runId)) {
           return 'A question is already waiting for the user. End your turn now; the answer arrives as the next message.'

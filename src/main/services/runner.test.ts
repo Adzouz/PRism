@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
-import type { Run, RunEvent, Stage } from '@shared/domain'
+import type { LinearIssue, Run, RunEvent, Stage } from '@shared/domain'
 import type { AgentAdapter, SegmentInput, SegmentResult } from '../agents/types'
 import { openDb } from '../db/client'
 import {
@@ -208,6 +208,7 @@ function makeRunner(
   agentEnv: RunnerDeps['agentEnv'] = async () => ({ env: {}, executable: null }),
   prepareWith: typeof prepareWorktree = prepare,
   startMerge?: RunnerDeps['startMerge'],
+  linear?: RunnerDeps['linear'],
 ) {
   const adapter: AgentAdapter = { run: vi.fn<AgentAdapter['run']>(run) }
   const runs: Run[] = []
@@ -224,6 +225,7 @@ function makeRunner(
     agentEnv,
     prepare: prepareWith,
     startMerge,
+    linear,
   })
   return { runner, adapter, runs, events }
 }
@@ -1667,5 +1669,61 @@ describe('run stage overlay', () => {
         open,
       ),
     ).toEqual({ stage: 'reviewing', run: review })
+  })
+})
+
+describe('Linear tools', () => {
+  it('drafts issues through PRism and reads Linear for the agent', async () => {
+    const { ctx, ids } = await setup()
+    type Linear = NonNullable<RunnerDeps['linear']>
+    const linear = {
+      draft: vi.fn<Linear['draft']>(async (_runId, input) => ({
+        issue: { title: input.title } as LinearIssue,
+        replaced: false,
+        notes: ['Unknown labels left out: X.'],
+      })),
+      getIssue: vi.fn<Linear['getIssue']>(async (id) => `# ${id}`),
+      search: vi.fn<Linear['search']>(async () => '- ENG-1 [Todo] Retries'),
+    }
+    const replies: string[] = []
+    const { runner } = makeRunner(
+      ctx,
+      async (input) => {
+        replies.push(await input.tools.draftIssue({ title: 'Retry storms', description: 'x' }))
+        replies.push(await input.tools.readLinearIssue('ENG-3'))
+        replies.push(await input.tools.searchLinear({ query: 'retry' }))
+        await input.tools.reportFindings(
+          { verdict: 'comment', summary: 'Fine.', dimensions: [] },
+          [],
+        )
+        return ok('s')
+      },
+      undefined,
+      prepare,
+      undefined,
+      linear,
+    )
+    const run = runner.start({ prId: ids[0]!, stage: 'review' })
+    await until(() => getRun(ctx, run.id).status === 'done')
+    expect(linear.draft).toHaveBeenCalledWith(run.id, { title: 'Retry storms', description: 'x' })
+    expect(linear.search).toHaveBeenCalledWith({ query: 'retry' })
+    expect(replies).toEqual([
+      'Saved the Linear issue draft "Retry storms". The user reviews it and creates it in Linear from PRism. Unknown labels left out: X.',
+      '# ENG-3',
+      '- ENG-1 [Todo] Retries',
+    ])
+  })
+
+  it('tells the agent when PRism has no Linear service', async () => {
+    const { ctx, ids } = await setup()
+    let error: unknown = null
+    const { runner } = makeRunner(ctx, async (input) => {
+      error = await input.tools.draftIssue({ title: 'T', description: '' }).catch((e) => e)
+      await input.tools.reportFindings({ verdict: 'comment', summary: 'Fine.', dimensions: [] }, [])
+      return ok('s')
+    })
+    const run = runner.start({ prId: ids[0]!, stage: 'review' })
+    await until(() => getRun(ctx, run.id).status === 'done')
+    expect(String(error)).toContain('Linear is not available')
   })
 })
