@@ -66,7 +66,7 @@ import {
   verdictLabel,
   verdictTone,
 } from './parts'
-import { lastComment, threadWhere, ThreadPicker } from './threads'
+import { lastComment, threadLabel, threadWhere, ThreadPicker } from './threads'
 import { Transcript } from './transcript'
 
 export const severityOrder: Finding['severity'][] = ['blocking', 'refactor', 'nit']
@@ -158,7 +158,7 @@ export function ThreadContext({
   return (
     <div className="mb-1.5 space-y-0.5">
       <p className="truncate font-mono text-xs text-muted-foreground">
-        {thread ? threadWhere(thread) : id}
+        {thread ? threadLabel(thread) : id}
       </p>
       {thread && (
         <p className="line-clamp-2 text-xs text-muted-foreground">{lastComment(thread)}</p>

@@ -57,9 +57,9 @@ const reportSteps: Record<Stage, string> = {
   'test-plan':
     'Write the "How to test" plan and return it as the `summary` of `prism_report_findings` (verdict `comment`, no findings).',
   address:
-    'Fix the review threads and review findings listed below in the worktree and run the relevant checks. Then call `prism_report_changes` with one entry per thread and per finding (fix, push_back or defer), using the thread id or the `finding:<id>` key as `threadId`, and `prism_draft_replies` with one reply per thread (findings have no thread to reply to). Leave the changes uncommitted.',
+    'Fix the review threads, review bodies and review findings listed below in the worktree and run the relevant checks. Then call `prism_report_changes` with one entry per thread, per review and per finding (fix, push_back or defer), using the thread id, the `review:<id>` key or the `finding:<id>` key as `threadId`, and `prism_draft_replies` with one reply per thread and per review (findings have no thread to reply to). A reply to a review is posted as a pull request comment that links the review. Leave the changes uncommitted.',
   'draft-replies':
-    'Read each thread listed below and the code it points at, then call `prism_draft_replies` with one reply per thread, using its id as `threadId`.',
+    'Read each thread and review listed below and the code it points at, then call `prism_draft_replies` with one reply per thread and per review, using its id or `review:<id>` key as `threadId`. A reply to a review is posted as a pull request comment that links the review.',
   'resolve-conflicts':
     'When every conflict is resolved and the checks pass, call `prism_report_changes` with `threads: []`, the resolved files in `filesTouched`, the checks you ran, and a `summary` that says per file how you resolved it. Leave the merge uncommitted: PRism commits it after the user confirms.',
 }
@@ -159,7 +159,27 @@ const excerpt = (text: string, max = 600) => {
   return flat.length > max ? `${flat.slice(0, max)}…` : flat
 }
 
+const quoted = (text: string, max = 4000) => {
+  const trimmed = text.trim()
+  const cut = trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed
+  return cut.split('\n').map((line) => `> ${line}`.trimEnd())
+}
+
+function reviewLines(thread: ReviewThread) {
+  const comment = thread.comments[0]
+  const what = thread.changesRequested ? 'requested changes' : 'commented'
+  return [
+    `### Review \`${thread.id}\` · @${comment?.author ?? 'ghost'} ${what}${thread.isResolved ? ' (superseded by a later review)' : ''}`,
+    '',
+    'Review body, without a thread on a line:',
+    '',
+    ...quoted(comment?.body ?? ''),
+    '',
+  ]
+}
+
 function threadLines(thread: ReviewThread) {
+  if (thread.kind === 'review') return reviewLines(thread)
   const where = `${thread.path}${thread.line ? `:${thread.line}` : ''}`
   const flags = [thread.isOutdated && 'outdated', thread.isResolved && 'resolved'].filter(Boolean)
   const shown = thread.comments.slice(-8)

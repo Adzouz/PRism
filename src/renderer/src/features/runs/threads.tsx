@@ -9,6 +9,11 @@ import { cn } from '@/lib/utils'
 export const threadWhere = (thread: Pick<ReviewThread, 'path' | 'line'>) =>
   `${thread.path}${thread.line ? `:${thread.line}` : ''}`
 
+export const threadLabel = (thread: ReviewThread) =>
+  thread.kind === 'review'
+    ? `Review · ${thread.changesRequested ? 'changes requested' : 'comment'}`
+    : threadWhere(thread)
+
 export function lastComment(thread: ReviewThread) {
   const comment = thread.comments.at(-1)
   return comment ? `@${comment.author}: ${comment.body.replace(/\s+/g, ' ').trim()}` : ''
@@ -44,9 +49,13 @@ function ThreadRow({
       </span>
       <span className="min-w-0 flex-1 space-y-0.5">
         <span className="flex items-center gap-1.5 text-xs">
-          <span className="truncate font-mono text-muted-foreground">{threadWhere(thread)}</span>
+          <span className="truncate font-mono text-muted-foreground">{threadLabel(thread)}</span>
           {thread.isOutdated && <Badge className="px-1.5 py-0 text-[10px]">outdated</Badge>}
-          {thread.isResolved && <Badge className="px-1.5 py-0 text-[10px]">resolved</Badge>}
+          {thread.isResolved && (
+            <Badge className="px-1.5 py-0 text-[10px]">
+              {thread.kind === 'review' ? 'superseded' : 'resolved'}
+            </Badge>
+          )}
           {!thread.isResolved && thread.answered && (
             <Badge className="px-1.5 py-0 text-[10px]">answered</Badge>
           )}

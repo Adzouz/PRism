@@ -92,6 +92,14 @@ function fakeApi(live: Live) {
         addComment: { commentEdge: { node: { id: 'IC_1', url: 'https://x/comment-1' } } },
       })
     }
+    if (name === 'ReviewRef') {
+      return ok({
+        node: {
+          url: `https://github.com/acme/app/pull/1#pullrequestreview-${String(variables.id)}`,
+          author: { login: 'octocat' },
+        },
+      })
+    }
     if (name === 'Reply') {
       if (replyCount === failReplyAt) throw new Error('GitHub is down')
       replyCount += 1
@@ -614,6 +622,31 @@ describe('replies gate', () => {
     const bodies = fake.named('Reply').map((call) => call.input)
     expect(bodies.map((input) => input.pullRequestReviewThreadId)).toEqual(['T1', 'T2', 'T2', 'T3'])
     expect(bodies[0]!.body).toBe(`Fixed.\n\n${aiTag}`)
+  })
+  it('answers a review body with a pull request comment that links the review', async () => {
+    const { ctx, addRun } = await setup('author')
+    const runId = addRun('draft-replies', {
+      threadsJson: JSON.stringify(['review:PRR_9', 'T1']),
+    })
+    saveReplies(ctx, runId, [
+      { threadId: 'review:PRR_9', body: 'Moved the four tests.' },
+      { threadId: 'T1', body: 'Fixed.' },
+    ])
+    const fake = fakeApi({ headRefOid: 'head1', viewerDidAuthor: true, pending: null })
+    const actions = createActions({ ctx, api: fake.api, emit: { prsChanged: () => {} } })
+    const done = await actions.post(runId)
+    expect(done.replies.map((reply) => reply.postedUrl)).toEqual([
+      'https://x/comment-1',
+      'https://x/reply-1',
+    ])
+    expect(fake.named('ReviewRef').map((call) => call.input)).toEqual([{ id: 'PRR_9' }])
+    expect(fake.named('AddComment').map((call) => call.input)).toEqual([
+      {
+        subjectId: 'PR_1',
+        body: `@octocat, replying to [your review](https://github.com/acme/app/pull/1#pullrequestreview-PRR_9):\n\nMoved the four tests.\n\n${aiTag}`,
+      },
+    ])
+    expect(fake.named('Reply').map((call) => call.input.pullRequestReviewThreadId)).toEqual(['T1'])
   })
   it('merges reply edits per field, so a tick right after typing keeps the text', async () => {
     const { ctx, addRun } = await setup('author')

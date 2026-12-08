@@ -13,6 +13,7 @@ import {
   postMode,
   postModeLabels,
   pushesCode,
+  reviewItemId,
   verdict as verdictSchema,
   withAiTag,
   withoutAiSignature,
@@ -130,6 +131,12 @@ const replyMutation = `
   }
 `
 
+const reviewRefQuery = `
+  query ReviewRef($id: ID!) {
+    node(id: $id) { ... on PullRequestReview { url author { login } } }
+  }
+`
+
 const eventEnum: Record<Verdict, string> = {
   approve: 'APPROVE',
   comment: 'COMMENT',
@@ -222,6 +229,9 @@ export function reviewBody(summary: string, outside: Finding[]) {
 }
 
 export const replyBody = withAiTag
+
+export const reviewReplyBody = (body: string, review: { url: string; author: string }) =>
+  replyBody(`@${review.author}, replying to [your review](${review.url}):\n\n${body.trim()}`)
 
 export const withPendingBody = (pending: string, body: string) =>
   [withoutAiSignature(pending).trim(), body].filter(Boolean).join('\n\n')
@@ -917,10 +927,32 @@ export function createActions(deps: ActionDeps) {
     setGate(loaded.run.id, { ghReviewId: comment.id, ghReviewUrl: comment.url, postedBody: body })
   }
 
+  async function postReviewReply(loaded: Loaded, reviewId: string, body: string) {
+    const { node } = await api.graphql<{
+      node: { url?: string; author?: { login: string } | null } | null
+    }>(reviewRefQuery, { id: reviewId })
+    if (!node?.url) throw new Error('The review this reply answers is no longer on GitHub')
+    const result = await mutate<{
+      addComment: { commentEdge: { node: { id: string; url: string } } }
+    }>(commentMutation, {
+      input: {
+        subjectId: loaded.pr.nodeId,
+        body: reviewReplyBody(body, { url: node.url, author: node.author?.login ?? 'ghost' }),
+      },
+    })
+    return result.addComment.commentEdge.node.url
+  }
+
   async function postReplies(loaded: Loaded) {
     const replies = repliesOf(loaded)
     for (const reply of replies) {
       if (!reply.selected || reply.postedUrl || !reply.body.trim()) continue
+      const reviewId = reviewItemId(reply.threadId)
+      if (reviewId) {
+        reply.postedUrl = await postReviewReply(loaded, reviewId, reply.body)
+        setGate(loaded.run.id, { repliesJson: JSON.stringify(replies) })
+        continue
+      }
       const result = await mutate<{
         addPullRequestReviewThreadReply: { comment: { id: string; url: string } }
       }>(replyMutation, {
